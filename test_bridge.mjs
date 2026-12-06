@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The pi extension, driven by a fake pi: node test_bridge.mjs (node 22.18+ strips the types).
-// Pins: requests reach pi once (as steering, labelled), every request is acknowledged, an
-// abort is Ctrl+C, a half-written line waits, answers stream sentence by sentence, every run
-// ends with a "final", and the voice prompt is read again before each run.
+// Pins: requests reach pi once (as steering, labelled), every request kind is acknowledged -
+// including one pi cannot carry out, which is answered out loud instead of killing the
+// bridge - an abort is Ctrl+C, a half-written line waits, answers stream sentence by
+// sentence, every run ends with a "final", and the voice prompt is read again before each run.
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,13 +20,25 @@ const OUT = join(STATE, "agent-out.log");
 writeFileSync(IN, JSON.stringify({ id: 0, text: "old, before pi started" }) + "\n");
 
 const { default: bridge } = await import("./pi-extension/voice-bridge.ts");
-const handlers = {}, sent = [];
+const handlers = {}, sent = [], levels = [];
 let aborts = 0;
 const pi = {
   on: (name, fn) => { handlers[name] = fn; },
-  sendUserMessage: (text, options) => sent.push([text, options?.deliverAs]),
+  sendUserMessage: (text, options) => {
+    if (text.includes("explode")) throw new Error("pi said no");   // must not take the bridge down
+    sent.push([text, options?.deliverAs]);
+  },
+  setThinkingLevel: (level) => levels.push(level),
+  setModel: (model) => levels.push(`model:${model.id}`),
 };
-const ctx = { abort: () => { aborts += 1; } };
+const ctx = {
+  abort: () => { aborts += 1; },
+  // what the page's two pickers are filled from, and what a switch is looked up in
+  modelRegistry: {
+    getAvailable: () => [{ provider: "acme", id: "fast" }, { provider: "acme", id: "big" }],
+    find: (provider, id) => (provider === "acme" && id === "fast" ? { provider, id } : undefined),
+  },
+};
 bridge(pi);
 const tick = () => new Promise((r) => setTimeout(r, 400));
 const records = () => existsSync(OUT)
@@ -44,20 +57,49 @@ check(existsSync(join(STATE, "bridge.alive")), "no heartbeat");
 check(JSON.stringify(sent) === JSON.stringify([["[voice] open the settings", "steer"]]),
   `delivered ${JSON.stringify(sent)}`);
 check(aborts === 1, "the abort was not Ctrl+C");
-check(JSON.stringify(records()) === JSON.stringify([{ ack: 1 }]), `records ${JSON.stringify(records())}`);
+// an abort is a request like any other: it is confirmed, or the page shows the stop as lost
+check(JSON.stringify(records()) === JSON.stringify([
+  { models: ["acme/fast", "acme/big"] },   // what this session can answer with
+  { ack: 1 }, { ack: 2 },
+]), `records ${JSON.stringify(records())}`);
 
 appendFileSync(IN, ' written"}\n');
 await tick();
 check(sent.length === 2 && sent[1][0] === "[voice] half written", "a half-written line was lost");
 
+// the two pickers on the page: a model that is not configured here is refused out loud, a
+// thinking level reaches pi, and both requests are still acknowledged. A request pi cannot
+// carry out must end as one spoken sentence and an ack - never as an exception in the timer,
+// which would take the whole bridge with it.
+const pickers = records().length;
+appendFileSync(IN, [
+  JSON.stringify({ id: 5, model: "acme/fast" }),
+  JSON.stringify({ id: 6, thinking: "low" }),
+  JSON.stringify({ id: 7, text: "this one makes pi explode" }),
+  JSON.stringify({ id: 8, text: "and this one still arrives" }),
+  JSON.stringify({ id: 9, model: "nowhere/nope" }),
+].join("\n") + "\n");
+await tick();
+check(JSON.stringify(records().slice(pickers)) === JSON.stringify([
+  { text: "Now using acme/fast." }, { ack: 5 },
+  { text: "Thinking set to low." }, { ack: 6 },
+  { text: "That did not go through: pi said no." }, { ack: 7 },
+  { ack: 8 },
+  { text: "I cannot switch to nowhere/nope, that model is not configured here." }, { ack: 9 },
+]), `pickers answered ${JSON.stringify(records().slice(pickers))}`);
+check(JSON.stringify(levels) === JSON.stringify(["model:fast", "low"]), `what pi was set to ${JSON.stringify(levels)}`);
+check(sent[sent.length - 1][0] === "[voice] and this one still arrives",
+  "a failing request stopped the bridge");
+
 // an answer streams sentence by sentence, the rest comes with message_end
 const msg = (text, extra = {}) => ({ message: { role: "assistant", content: [{ type: "text", text }], ...extra } });
+const streamed_from = records().length;
 await handlers.message_start(msg(""), ctx);
 await handlers.message_update(msg("One. Tw"), ctx);
 await handlers.message_update(msg("One. Two. Thr"), ctx);
 await handlers.message_end(msg("One. Two. Three.", { stopReason: "error" }), ctx);
 await handlers.agent_settled({ aborted: false }, ctx);
-const spoken = records().filter((r) => r.text).map((r) => r.text);
+const spoken = records().slice(streamed_from).filter((r) => r.text).map((r) => r.text);
 check(JSON.stringify(spoken) === JSON.stringify(["One.", "Two.", "Three."]), `spoken ${JSON.stringify(spoken)}`);
 const finals = records().filter((r) => r.final);
 check(finals.length === 1 && finals[0].error === true && finals[0].aborted === false, "no final, or error lost");
@@ -90,9 +132,10 @@ await handlers.before_agent_start(event, ctx);
 check(event.systemPromptOptions.sections.voice === "speak even more briefly", "the prompt edit did not apply");
 
 await handlers.session_shutdown({}, ctx);
+const settledWith = sent.length;
 appendFileSync(IN, JSON.stringify({ id: 4, text: "after shutdown" }) + "\n");
 await tick();
-check(sent.length === 2, "a shut-down session kept reading");
+check(sent.length === settledWith, "a shut-down session kept reading");
 check(!sent.some(([t]) => t.includes("old, before")), "a line from before the start was replayed");
 
 clearInterval(keepAlive);

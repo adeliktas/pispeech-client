@@ -1,6 +1,7 @@
 // Voice bridge: lets agent-pull.py talk to this interactive Pi session, in both directions.
 //
-//   state/agent-in.log   {"id","text"} or {"id","abort":true} - injected here as your input
+//   state/agent-in.log   one request per line, each with an "id": {"text"} a sentence, {"abort"}
+//                        Ctrl+C, {"model": "provider/id"}, {"thinking": "low"}
 //   state/agent-out.log  what this session says: {"text"} per finished sentence (spoken),
 //                        {"screen"} per fenced code block (shown, never spoken),
 //                        {"activity"} per tool started, {"ack": id} once a request is in,
@@ -20,6 +21,7 @@ const ALIVE = join(STATE, "bridge.alive");
 const PROMPT = process.env.VOICE_PROMPT || "";
 const POLL_MS = 100; // the delay between a request arriving and pi having it
 const ALIVE_MS = 1000;
+const SEEN_MAX = 1000; // request ids remembered, so a session that runs for weeks stays flat
 
 // Fenced blocks are for the screen. A sentence is never cut inside one, and while a fence is
 // still open nothing after its start is cut at all: its "." are not ends of sentences.
@@ -57,6 +59,49 @@ export default function (pi: any) {
   const delivered = new Set<number | string>(); // request ids already handed to pi
   const out = (record: object) => appendFileSync(OUT, JSON.stringify(record) + "\n");
 
+  // Insertion order, so dropping from the front forgets the oldest ids first.
+  const remember = (id: number | string) => {
+    delivered.add(id);
+    if (delivered.size <= SEEN_MAX) return;
+    for (const oldest of delivered) {
+      delivered.delete(oldest);
+      if (delivered.size <= SEEN_MAX / 2) break;
+    }
+  };
+
+  // Ctrl+C for whatever is running. A stop while pi is idle is a no-op, not an error.
+  const stop = () => {
+    try {
+      ctx?.abort?.();
+    } catch {
+      // nothing to abort
+    }
+  };
+
+  // What this session can answer with, so the page can fill its two pickers instead of
+  // guessing. Sent once at start; the page keeps "as configured" until it arrives.
+  const capabilities = () => {
+    try {
+      const models = ctx?.modelRegistry?.getAvailable?.() || [];
+      out({ models: models.map((m: any) => `${m.provider}/${m.id}`) });
+    } catch {
+      // no registry yet: nothing to send, the page simply offers no choice
+    }
+  };
+
+  // "provider/model" -> the model object pi.setModel() wants. Unknown name: say so out loud
+  // rather than silently staying on the old model.
+  const applyModel = (name: string) => {
+    const slash = name.lastIndexOf("/");
+    const model = slash > 0 ? ctx?.modelRegistry?.find?.(name.slice(0, slash), name.slice(slash + 1)) : undefined;
+    if (!model) {
+      out({ text: `I cannot switch to ${name}, that model is not configured here.` });
+      return;
+    }
+    pi.setModel(model);
+    out({ text: `Now using ${name}.` });
+  };
+
   let alive = 0;
   const drain = () => {
     if (Date.now() - alive >= ALIVE_MS) {
@@ -90,17 +135,28 @@ export default function (pi: any) {
       } catch {
         continue; // not ours
       }
-      const { id, text: said, abort } = request;
+      const { id, text: said, abort, model, thinking } = request;
       if (id !== undefined) {
         if (delivered.has(id)) continue; // never twice, whatever happens upstream
-        delivered.add(id);
+        remember(id);
       }
-      if (abort) ctx?.abort();
-      else if (said) {
-        // the label tells the model this is transcribed speech, not typing
-        pi.sendUserMessage(`[voice] ${said}`, { deliverAs: "steer" });
-        if (id !== undefined) out({ ack: id });
+      // Every kind of request is confirmed once pi has it. An unacknowledged one stays marked
+      // "not confirmed" on the page forever, and a switch that fails must fail out loud: an
+      // exception here would take the timer - and with it the bridge - down.
+      try {
+        if (abort) stop();
+        else if (model) applyModel(String(model));
+        else if (thinking) {
+          pi.setThinkingLevel(String(thinking)); // clamped to what the model supports
+          out({ text: `Thinking set to ${thinking}.` });
+        } else if (said) {
+          // the label tells the model this is transcribed speech, not typing
+          pi.sendUserMessage(`[voice] ${said}`, { deliverAs: "steer" });
+        }
+      } catch (error: any) {
+        out({ text: `That did not go through: ${error?.message || error}.` });
       }
+      if (id !== undefined) out({ ack: id });
     }
   };
 
@@ -110,6 +166,7 @@ export default function (pi: any) {
     clearInterval(timer);
     timer = setInterval(drain, POLL_MS);
     timer.unref?.();
+    capabilities();
   });
 
   pi.on("session_shutdown", async () => {
