@@ -63,6 +63,11 @@ having stopped listening. This has happened. Do not let it happen again.
 - **A child cannot hear the user.** Give it the whole task in one prompt, including what
   "it", "the repo" and "the fix" mean, and what a good answer looks like. It reports back to
   you, not to them.
+- **Children have no web tools, only what their shell gives them.** This session starts with no
+  extensions, so `WebSearch`/`WebFetch` are not registered for a child either. A child whose
+  tool set is files only (the research role) will stall with nothing to reach the net. Web work
+  goes to a child that has a shell and is told to fetch with a command, or it stays with you -
+  and you have no search tool here either, only the shell.
 - **Model for children.** The main model is `dnsystems-dc/qwen3.8-flash-next` at max thinking,
   and anything that must be right runs on it: pass
   `model: "dnsystems-dc/qwen3.8-flash-next:max"` on every `subagent` call that carries real
