@@ -106,3 +106,37 @@ both being fixed under the coordinator, plus a hard hardware limit:
 
 Findings and the unverified candidate list are in [`docs/TTS-IDEAS.md`](docs/TTS-IDEAS.md), with
 every unchecked claim tagged - the research subagent had no network to check them.
+
+## 7. Subagents, MCP and extensions (open design decision)
+
+The owner wants subagents to be able to use the machine's whole toolchain - the MCP servers
+(camoufox, ghidra, scanflow, gdb, thunderbird) and installed extensions - not just files.
+
+What is actually true right now (verified, not assumed):
+- MCP is configured and connects: `pi mcp list` shows camoufox connected with 31 tools, plus
+  scanflow, openmcpgdb and thunderbird. The servers are fine.
+- Neither the voice agent nor its children currently get those tools. A bare `pi` started with
+  `--no-extensions` (how `tmux.sh` launches the voice session) reports no `mcp__*`, `codemode`
+  or `tool_search` tools, and a child asked for `mcp:camoufox` fails to resolve it: direct MCP
+  tools need the adapter plus a fresh metadata cache.
+- The `researcher` role was broken for a different reason and is now fixed: it asked for
+  `web_search`/`fetch_content`/`source_check`, which do not exist in this session at all, so it
+  died asking for them. `~/.pi/agent/agents/researcher.md` now gives it a shell and teaches it
+  to reach the web with `curl` and to mark every unchecked claim. That fix is done and works.
+- Widening the other roles was tried and **reverted**: listing `mcp:` entries in an allowlist
+  while the servers do not resolve makes the child fail to launch at all, which is worse than
+  the child simply not having the tool.
+
+The real question, still the owner's: the parent runs `--no-extensions` on purpose (the user's
+coding extensions made the voice agent answer like a terminal and read a footer aloud). Giving
+children the full toolchain and keeping the voice agent minimal are in tension. Options, not
+yet chosen:
+- Load the MCP adapter for the whole session and accept its tool declarations on the voice
+  agent too.
+- Give MCP only to children via `subagentOnlyExtensions` / a child-only adapter load, so the
+  talking agent stays lean - this is the intended pi-subagents mechanism, needs verifying here.
+- Keep web out of children entirely and let them reach the net with `curl` (proven to work;
+  this is how the TTS verification pass was actually done).
+
+Not started. Needs one experiment to see whether a child-only MCP load is reachable without
+turning the voice agent back into a coding terminal.
