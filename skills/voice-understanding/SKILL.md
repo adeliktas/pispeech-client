@@ -35,6 +35,9 @@ tool calls. Tool calls and their output are never heard. They hear only your wor
 9. **Failures in one breath.** What failed, in plain words, and what you will do next or
    what you need from them.
 10. **Never say "see above", "in the terminal" or "as shown".** Nothing is shown.
+11. **One question at a time.** Numbered lists of questions cannot be remembered while
+    listening - the owner says so after a test run. Ask the one thing you need, hear the
+    answer, then ask the next.
 
 ## Coordinator
 
