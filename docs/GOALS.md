@@ -42,3 +42,8 @@ changes when the *client* is the thing you are looking at.
   `GET /clients` on the server.
 - After a reboot: `~/.config/autostart/voice-agent.desktop` (installed with `--autostart`)
   brings the session back, nothing to click.
+
+## What is left
+
+The live work list is [`../TODO.md`](../TODO.md): what is unfinished, in the order that pays,
+with the two decisions that are still open. Read it before starting anything new.
