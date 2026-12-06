@@ -173,3 +173,20 @@ The owner's design, recorded here rather than built:
 Process note the owner insisted on: **discuss the change before writing it.** Two command
 synonyms were added and deployed without that conversation; the code is left as is, unloved,
 until this design is agreed. Nothing else in the command area is to be touched before then.
+
+## 9. Pick up where the voice was cut off (open, owner-led design)
+
+Barge-in stops the voice, but the answer then just carries on as if nothing happened, so the
+owner hears the tail of an answer without ever having heard its middle. What they asked for:
+
+- The **page** knows exactly which sentence of the answer is playing when a stop fires, and can
+  report how far the audio actually got.
+- The **server** turns that into a cut marker for the agent: what was already spoken, and what
+  was never played.
+- The **coordinator** receives that marker with the interruption and folds the unsaid part into
+  the next answer - without repeating what the owner already heard, and only while it is still
+  relevant (their own wording).
+
+Undecided: whether the voice resumes *mid-sentence* as if uninterrupted, or simply finishes the
+thought in its own words in the next answer. That choice changes how much the page has to track
+(word position versus sentence position), so it should be made before anything is built.
