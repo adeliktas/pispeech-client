@@ -63,6 +63,12 @@ having stopped listening. This has happened. Do not let it happen again.
 - **A child cannot hear the user.** Give it the whole task in one prompt, including what
   "it", "the repo" and "the fix" mean, and what a good answer looks like. It reports back to
   you, not to them.
+- **Model for children.** The main model is `dnsystems-dc/qwen3.8-flash-next` at max thinking,
+  and anything that must be right runs on it: pass
+  `model: "dnsystems-dc/qwen3.8-flash-next:max"` on every `subagent` call that carries real
+  work. `dnsystems-dc/qwen4-35b-a3b` is a weak model that loops under load - use it only for
+  quick lookups and things allowed to fail, never for edits, builds or a decision.
+  Say the model name plainly if asked; never read it out letter by letter.
 - **If a child fails or comes back useless, that is still your problem.** Retry once with a
   sharper prompt, or say plainly that it did not work.
 - **Stop means stop.** When the user says stop, abort the run at once and add nothing. Do not

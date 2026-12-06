@@ -51,7 +51,8 @@ say "stop"
 ./tmux.sh stop
 
 say "reinstall (same configuration, so nothing is asked)"
-VOICE_MODEL=${VOICE_MODEL:-deepseek/deepseek-flash} \
+VOICE_MODEL=${VOICE_MODEL:-dnsystems-dc/qwen3.8-flash-next} \
+VOICE_THINKING=${VOICE_THINKING:-max} \
 VOICE_PI=${VOICE_PI:-} \
     ./install.sh --api "$VOICE_API_URL" --user "$user" --password "$password" || die "install.sh"
 

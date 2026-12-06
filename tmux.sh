@@ -27,7 +27,10 @@ SESSION=${VOICE_SESSION:-voice}
 # printed "already running", started nothing and exited 0. restart.sh keeps the waiter off the prefix.
 API_URL=${VOICE_API_URL:-https://www.deliktas.de/voice}
 # a pinned model beats the router default: some default routes abort mid-request
-MODEL=${VOICE_MODEL:-deepseek/deepseek-flash}
+MODEL=${VOICE_MODEL:-dnsystems-dc/qwen3.8-flash-next}
+# how much the voice agent thinks. off is wrong for real work; the good route runs it at max,
+# which is what the owner set - a cheap thinking level on a capable model reads as a dumber one.
+THINKING=${VOICE_THINKING:-max}
 # ssh logins often lack ~/.local/bin in PATH, and pi usually lives there
 PI=${VOICE_PI:-$(command -v pi || echo "$HOME/.local/bin/pi")}
 # the name the server knows this machine by (hostname is "localhost" on Android)
@@ -72,7 +75,7 @@ fi
 
 tmux new-session -d -s "$SESSION" -c "$D" -n voice \
     "env VOICE_PROMPT='$D/skills/voice-understanding/SKILL.md' '$PI' \
-        --session-id voice --session-dir '$D/sessions' --model '$MODEL' --thinking off \
+        --session-id voice --session-dir '$D/sessions' --model '$MODEL' --thinking '$THINKING' \
         --no-extensions --no-skills --no-prompt-templates \
         -e '$D/pi-extension/voice-bridge.ts' \
         -e '$D/pi-extension/coordinator.ts' \

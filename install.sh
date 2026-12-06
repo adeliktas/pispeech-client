@@ -95,7 +95,9 @@ cat > "$CONFIG/client.env" <<ENV
 # read by tmux.sh
 VOICE_API_URL=$API_URL
 # the model the voice agent uses; the router default can abort mid-request
-VOICE_MODEL=${VOICE_MODEL:-deepseek/deepseek-flash}
+VOICE_MODEL=${VOICE_MODEL:-dnsystems-dc/qwen3.8-flash-next}
+# how much it thinks: a capable model at low thinking reads as a dumber one
+VOICE_THINKING=${VOICE_THINKING:-max}
 # the tmux session name: two installations on one machine must not share it
 VOICE_SESSION=${VOICE_SESSION:-voice}
 VOICE_PI="$PI"

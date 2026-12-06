@@ -139,6 +139,10 @@ Settled by the owner:
 3. **You come first.** A running subagent never delays a new request.
 4. **Barge-in waits for real words.** The voice may overlap you by a few words, then stops once
    it is clear the speech is yours; it does not cut on a single sound or on its own echo.
+5. **One good model for everything that matters.** `dnsystems-dc/qwen3.8-flash-next` at max
+   thinking is the voice agent's model and the model of any subagent whose result is trusted.
+   `dnsystems-dc/qwen4-35b-a3b` loops and drifts under load, so it is only for quick lookups
+   and throwaway research that is allowed to fail. This is set in `client.env` and `tmux.sh`.
 
 Still open:
 
