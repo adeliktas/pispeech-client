@@ -21,18 +21,20 @@ writeFileSync(IN, JSON.stringify({ id: 0, text: "old, before pi started" }) + "\
 
 const { default: bridge } = await import("./pi-extension/voice-bridge.ts");
 const handlers = {}, sent = [], levels = [];
-let aborts = 0;
+let aborts = 0, thinkingLevel = "off";
 const pi = {
   on: (name, fn) => { handlers[name] = fn; },
   sendUserMessage: (text, options) => {
     if (text.includes("explode")) throw new Error("pi said no");   // must not take the bridge down
     sent.push([text, options?.deliverAs]);
   },
-  setThinkingLevel: (level) => levels.push(level),
-  setModel: (model) => levels.push(`model:${model.id}`),
+  setThinkingLevel: (level) => { thinkingLevel = level; levels.push(level); },
+  getThinkingLevel: () => thinkingLevel,
+  setModel: (model) => { ctx.model = model; levels.push(`model:${model.id}`); },
 };
 const ctx = {
   abort: () => { aborts += 1; },
+  model: { provider: "acme", id: "big" },      // what the session runs on when pi starts
   // what the page's two pickers are filled from, and what a switch is looked up in
   modelRegistry: {
     getAvailable: () => [{ provider: "acme", id: "fast" }, { provider: "acme", id: "big" }],
@@ -59,7 +61,8 @@ check(JSON.stringify(sent) === JSON.stringify([["[voice] open the settings", "st
 check(aborts === 1, "the abort was not Ctrl+C");
 // an abort is a request like any other: it is confirmed, or the page shows the stop as lost
 check(JSON.stringify(records()) === JSON.stringify([
-  { models: ["acme/fast", "acme/big"] },   // what this session can answer with
+  { models: ["acme/fast", "acme/big"] },            // what this session can answer with
+  { state: { model: "acme/big", thinking: "off" } }, // and what it is running on right now
   { ack: 1 }, { ack: 2 },
 ]), `records ${JSON.stringify(records())}`);
 
@@ -81,8 +84,8 @@ appendFileSync(IN, [
 ].join("\n") + "\n");
 await tick();
 check(JSON.stringify(records().slice(pickers)) === JSON.stringify([
-  { text: "Now using acme/fast." }, { ack: 5 },
-  { text: "Thinking set to low." }, { ack: 6 },
+  { text: "Now using acme/fast." }, { state: { model: "acme/fast", thinking: "off" } }, { ack: 5 },
+  { text: "Thinking set to low." }, { state: { model: "acme/fast", thinking: "low" } }, { ack: 6 },
   { text: "That did not go through: pi said no." }, { ack: 7 },
   { ack: 8 },
   { text: "I cannot switch to nowhere/nope, that model is not configured here." }, { ack: 9 },
@@ -95,8 +98,19 @@ check(sent[sent.length - 1][0] === "[voice] and this one still arrives",
 const lost = records().length;
 appendFileSync(IN, JSON.stringify({ capabilities: true }) + "\n");
 await tick();
-check(JSON.stringify(records().slice(lost)) === JSON.stringify([{ models: ["acme/fast", "acme/big"] }]),
-  `a lost model list was not repeated: ${JSON.stringify(records().slice(lost))}`);
+check(JSON.stringify(records().slice(lost)) === JSON.stringify([
+  { models: ["acme/fast", "acme/big"] }, { state: { model: "acme/fast", thinking: "low" } },
+]), `a lost model list was not repeated: ${JSON.stringify(records().slice(lost))}`);
+
+// changed on the machine itself: /model and a thinking keybinding have to reach the page too
+const manual = records().length;
+ctx.model = { provider: "acme", id: "big" };
+await handlers.model_select({ model: ctx.model }, ctx);
+await handlers.thinking_level_select({ level: "high" }, ctx);
+check(JSON.stringify(records().slice(manual)) === JSON.stringify([
+  { state: { model: "acme/big", thinking: "low" } },
+  { state: { model: "acme/big", thinking: "high" } },
+]), `a manual change was not reported: ${JSON.stringify(records().slice(manual))}`);
 
 // an answer streams sentence by sentence, the rest comes with message_end
 const msg = (text, extra = {}) => ({ message: { role: "assistant", content: [{ type: "text", text }], ...extra } });

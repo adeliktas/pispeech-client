@@ -1,11 +1,13 @@
 // Voice bridge: lets agent-pull.py talk to this interactive Pi session, in both directions.
 //
 //   state/agent-in.log   one request per line, each with an "id": {"text"} a sentence, {"abort"}
-//                        Ctrl+C, {"model": "provider/id"}, {"thinking": "low"}
+//                        Ctrl+C, {"model": "provider/id"}, {"thinking": "low"}, and
+//                        {"capabilities": true} - "the api forgot your list, send it again"
 //   state/agent-out.log  what this session says: {"text"} per finished sentence (spoken),
 //                        {"screen"} per fenced code block (shown, never spoken),
 //                        {"activity"} per tool started, {"ack": id} once a request is in,
-//                        {"final": true, ...} per run
+//                        {"final": true, ...} per run, {"models": [...]} what it can answer
+//                        with and {"state": {...}} what it is running on right now
 //   state/bridge.alive   touched every second: agent-pull only takes work while it is fresh
 //
 // Neither side needs a socket, a server or a second Pi process: append-only files.
@@ -89,6 +91,22 @@ export default function (pi: any) {
     }
   };
 
+  // What it is running right now. The picker on the page only knows what the page last asked
+  // for, which is not the same thing after a /model, a Ctrl+P or a switch from this bridge.
+  const status = (thinking?: string) => {
+    try {
+      const model = ctx?.model;
+      out({
+        state: {
+          model: model ? `${model.provider}/${model.id}` : "",
+          thinking: String(thinking || pi.getThinkingLevel?.() || ""),
+        },
+      });
+    } catch {
+      // nothing readable yet: the page keeps its placeholder
+    }
+  };
+
   // "provider/model" -> the model object pi.setModel() wants. Unknown name: say so out loud
   // rather than silently staying on the old model.
   const applyModel = (name: string) => {
@@ -100,6 +118,7 @@ export default function (pi: any) {
     }
     pi.setModel(model);
     out({ text: `Now using ${name}.` });
+    status();
   };
 
   let alive = 0;
@@ -147,11 +166,12 @@ export default function (pi: any) {
         if (abort) stop();
         // the api forgets the model list when *it* restarts; pi is still running and would
         // never offer it again, so it is asked for on the next poll
-        else if (again) capabilities();
+        else if (again) { capabilities(); status(); }
         else if (model) applyModel(String(model));
         else if (thinking) {
           pi.setThinkingLevel(String(thinking)); // clamped to what the model supports
           out({ text: `Thinking set to ${thinking}.` });
+          status(String(thinking));
         } else if (said) {
           // the label tells the model this is transcribed speech, not typing
           pi.sendUserMessage(`[voice] ${said}`, { deliverAs: "steer" });
@@ -170,6 +190,18 @@ export default function (pi: any) {
     timer = setInterval(drain, POLL_MS);
     timer.unref?.();
     capabilities();
+    status();
+  });
+
+  // changed on the machine itself: /model, Ctrl+P, a keybinding - the page has to follow
+  pi.on("model_select", async (event: any, c: any) => {
+    ctx = c;
+    status();
+  });
+
+  pi.on("thinking_level_select", async (event: any, c: any) => {
+    ctx = c;
+    status(event?.level);
   });
 
   pi.on("session_shutdown", async () => {

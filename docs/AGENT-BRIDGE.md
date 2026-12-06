@@ -48,7 +48,10 @@ restart never replays old answers.
   `{"thinking": "low"}` come from the page's dropdowns and change the Pi session itself: no
   message, no turn. An unknown model name is refused out loud instead of silently keeping the
   old one. At start the extension posts `{"models": [...]}` — what this session can answer
-  with — and that list is what the dropdown offers. The list lives as long as the API process,
+  with — and that list is what the dropdown offers. Alongside it goes `{"state":
+  {"model", "thinking"}}`: what the session runs on right now, reposted whenever it changes,
+  including when it is changed on the machine itself with `/model` or a keybinding. The list
+  lives as long as the API process,
   not as long as pi: after a restart of the *server* the next `/pending` answer carries
   `"want_models": true`, `agent-pull.py` turns that into `{"capabilities": true}`, and the
   extension posts the list again. Without that the picker would stay empty until the agent was
@@ -66,7 +69,8 @@ restart never replays old answers.
 | `{"screen": "…"}` | one fenced code block | shows it, never reads it |
 | `{"activity": "bash"}` | a tool started | a small progress line, not spoken |
 | `{"final": true, "aborted": …}` | pi's run settled (`agent_settled`) | ends the lease; the machine takes the next sentence |
-| `{"models": ["provider/id", …]}` | once at start (`modelRegistry`) | fills the model picker on the page |
+| `{"models": ["provider/id", …]}` | once at start (`modelRegistry`), again when the api asks | fills the model picker on the page |
+| `{"state": {"model", "thinking"}}` | at start and whenever either changes (`model_select`, `thinking_level_select`, a switch from the page) | the pickers are labelled with what is running, not "as configured" |
 
 A fence is never cut mid-block: the extension holds the sentence until the block closes, so a
 code listing is either shown whole or not at all.
