@@ -148,9 +148,9 @@ agent untouched.
 Owner's decision, being built now: **every role gets the full toolchain** - the searching ones,
 the building ones, all of them, including the browser and the other configured servers. And the
 coordinator hands over as much as it can, so that while the owner is talking it is never busy
-with something. Still open, and it stays the owner's call: whether the coordinator itself gets
-MCP too, which costs prompt size and brings back a bit of the terminal behaviour the minimal
-start was meant to avoid.
+with something. **Decided: the coordinator stays absolutely lean and gets nothing.** No MCP, no browser, no heavy
+tools. It answers, clarifies, and hands work to roles that do have everything - so the machine's
+whole toolchain is reachable, just never from the turn the owner is speaking in.
 
 ## 8. Spoken commands need an agreement, not more synonyms (open, owner-led)
 
