@@ -4,21 +4,25 @@ Prioritized work list for the voice client. `docs/GOALS.md` is why, `docs/ARCHIT
 how, [COORDINATOR.md](COORDINATOR.md) and [FUTURE.md](FUTURE.md) are the designs that are not
 built yet. This file is only what is left to do, in the order that pays.
 
-## 0. Now — why the last hours felt slow
+## 0. Coordinator
 
-Long tool runs blocked the one agent that also answers you, so every message you spoke piled
-up in the steering queue and nothing answered. **Fix: build phase 1 of COORDINATOR.md before
-anything else**, and keep every command short and targeted (no repo-wide scans, no
-`pgrep`/`ps` walks) while that is not done.
+Long tool runs used to block the one agent that also answers you, so every message you spoke
+piled up in the steering queue and nothing answered. That is what the coordinator fixes.
+
+**Landed:** the voice session has the `subagent` tool (`pi-extension/coordinator.ts`), and its
+rules say anything that is not an immediate answer goes to a child with `async: true`, so
+talking never waits for work again. `restart.sh` now restarts the session from inside it, which
+had been impossible: the script died with the agent it was restarting.
 
 - [ ] **Confirmed-speech barge-in.** `stop` aborts the run; a spoken stop must also stop the
       voice. Abort must mean "I heard you and I am done", not "I flinched": noise, a cough and
       the machine's own voice must not cut it off. The two are one mechanism with one threshold.
-- [ ] **Interim voice while working.** The bridge already receives `activity` (working /
-      thinking / running tool) from every child. Speak short status through the server's
-      speak/listen path while a child is busy, so there is never dead air.
-- [ ] **Clarify before acting**, especially names, numbers, targets, anything leaving the
-      machine. Already written into `skills/voice-understanding/SKILL.md`; needs testing by use.
+- [ ] **Interim voice while working.** The bridge receives `activity` (working / thinking /
+      running tool). Speak a short status while a child is busy, so there is never dead air.
+- [ ] **Async results over the voice path.** A finished child lands as an ordinary message
+      today; it should arrive as something the coordinator announces by voice.
+- [ ] **Prove a background child survives a restart of the voice session**, then reattaches
+      and reports through the same pipeline.
 
 ## 1. Ship what is already written
 
@@ -52,28 +56,26 @@ runs an agent with a free shell on this machine. Ranked by value:
 
 Also still owed: the second-opinion security pass with a second model, which was never run.
 
-## 3. Coordinator, phases 2 and 4
+## 3. Coordinator, what is left of it
 
-See [COORDINATOR.md](COORDINATOR.md) §7.
+See [COORDINATOR.md](COORDINATOR.md). §2 describes the tool that is now live.
 
-- [ ] Register the `subagentura:subagent` tool in the voice session and prove a background
-      child survives a voice restart, then reattaches and reports through the same pipeline.
-- [ ] Two open decisions, still yours:
-      are workers generalists or split into read-only explorer / editor / build+test, and
-      how much of the machine's own voice counts as echo before barge-in may fire.
-- [ ] `restart.sh` is written but untested: it types a command into the pane it is running in,
-      so pi and the bridge die while `update.sh` pulls and restarts. Verify it once by hand
-      before trusting it.
+- [ ] Two open decisions, still yours: whether workers are split into read-only explorer /
+      editor / build+test instead of one general `worker`, and how much of the machine's own
+      voice counts as echo before barge-in may fire.
+- [ ] `restart.sh` is rewritten around a waiter in its own tmux session and that mechanism is
+      tested on a scratch session; the real one has not yet carried a restart of the voice
+      session. Watch `restart.log` after the first live use.
 
 ## 4. Known rough edges
 
-- [ ] `tmux.sh` starts pi with `--no-extensions`, and the bridge is added with `-e`, so the
-      user's settings and installed extensions never load in the voice session. That is why
-      `pi-subagents` is invisible there today. It is also why only the voice prompt and the
-      bridge apply. Intended, but it means anything installed must be added explicitly.
-- [ ] Two checkouts exist: `ai/stt/pispeech-client` (this repo, what I edit) and
-      `ai/stt/voice` (what the live tmux session actually runs). They are not in sync. Either
-      merge them or let the live one be this repo.
+- [ ] `tmux.sh` starts pi with `--no-extensions`; the bridge and the coordinator are loaded by
+      path and nothing else is. That is deliberate - the user's coding setup told the voice
+      agent to answer like a terminal - but it means any package the voice agent should have
+      must be added to `coordinator.ts` explicitly.
+- [ ] Two directories hold this project: `ai/stt/pispeech-client` (the repo, and what the live
+      session runs) and the older `ai/stt/voice` it grew out of, which still has its own
+      `sessions/`. The old one should go, once nothing points at it.
 - [ ] Outbound mail is broken: ssmtp authenticates but rejects the From address (`550`). Fix is
       one line in `/etc/ssmtp/revaliases` and needs root:
       `adeliktas:git.ahmet@deliktas.de:web.de`. Until then, reminders and alerts go by

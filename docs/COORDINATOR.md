@@ -1,7 +1,8 @@
 # Coordinator: one agent you talk to, subagents that do the work
 
-Status: **proposal, not built.** Nothing here is implemented yet; this is the plan to
-confirm before any code changes.
+Status: **partly built.** The coordinator role and the subagent tool are live in the voice
+session (`skills/voice-understanding/SKILL.md`, `pi-extension/coordinator.ts`, loaded by
+`tmux.sh`). Spoken status and barge-in are still proposals.
 
 ## Goal
 
@@ -33,11 +34,11 @@ agent-pull.py
 COORDINATOR (pi voice session)          ← the agent you talk to
    ├─ clarifies intent  (grilling)
    ├─ narrates status   (spoken)
-   └─ delegate(agent, task) ──┐  handoff, returns at once
+   └─ subagent(agent, task, async) ─┐  handoff, returns at once
                               ▼
                   background subagents (parallel)
-                     ├─ researcher  read-only recon
-                     ├─ coder       edits / builds
+                     ├─ scout       read-only recon
+                     ├─ worker      edits / builds
                      └─ reviewer    checks
                               │
                               ▼
@@ -63,29 +64,37 @@ conversation and stay responsive. Its rules:
 - **No dead air.** It narrates the standing at each step — what it is working on, what a
   subagent is doing — so there is never a silent stretch where nothing is being handled.
 
-### 2. Orchestration extension — client, new
+### 2. Orchestration tool — client, loaded by path
 
-A Pi extension built on the bundled `subagent` example. It gives the coordinator two tools:
+Not written here. `pi-subagents` (Nico Bailon, MIT) is installed for pi already and provides
+delegation, parallel children, background runs that outlive the session that started them, and
+a set of agent definitions (`worker`, `scout`, `researcher`, `reviewer`, `oracle`). Building an
+own `delegate()` on top of the bundled example would have reinvented the weaker version of it.
 
-- `delegate(agent, task)` — spawns the subagent as a **detached** process
-  (`pi --mode json -p --no-session …`, the same shape the example uses, but `detached: true`
-  with stdout/stderr written to a task file). It returns a task id **immediately** and does
-  not wait.
-- `status()` / `collect(id)` — reads the task files and reports what is running, what is
-  finished, and the results.
+What this repo adds is `pi-extension/coordinator.ts`: the voice session starts with
+`--no-extensions`, so nothing installed is discovered there, and the package has to be loaded
+by path. It searches the places the installer puts it, loads the first thing that exists, and
+prints one line to the pane about what it found. The search and the try/catch exist for one
+reason: that package refuses to load when its installed version and the version pi already has
+in memory differ, and a voice session that does not start is worse than one without children.
 
-Parallelism is free: each delegate is its own process, several can run at once.
+`test_coordinator.mjs` pins that: an explicit pointer wins, a missing package resolves to
+nothing and is *reported*, a package that throws on load is reported in one line, and in no
+case does the extension throw into pi.
 
-**Completion notify.** The extension watches the task files. When one finishes it pushes a
-short message into the coordinator's session, so the coordinator can announce the result
-without being asked. That message must still respect barge-in — it never talks over you.
+The tool the coordinator then has is `subagent`: `agent`, `task`, `async: true` to run beside
+the conversation, `label` to name it out loud, plus an `action` verb for status and waiting.
+
+**Completion notify.** A child reports back into the coordinator's session, which announces the
+result without being asked. That message must still respect barge-in — it never talks over you.
+Not yet wired to the voice path: an async result currently lands as an ordinary message.
 
 ### 3. Subagents — client
 
-A subagent is spawned per task, not pre-assigned. Most are general workers: they take the
-task, do the reading or running, and hand an answer back. The coordinator may give a worker a
-narrow tool set when a task is clearly read-only or clearly a build. Definitions stay simple —
-name, description, tools, model, system prompt — and live in the agent directory.
+A subagent is spawned per task, not pre-assigned. The shipped definitions are the starting set:
+`worker` for doing, `scout` for read-only looking, `researcher` for the web, `reviewer` for
+checking, `oracle` for the hard question. The coordinator may give a worker a narrow tool set
+when a task is clearly read-only or clearly a build; that refinement is still open (Decision 4).
 
 ### 4. Voice interaction — server + page + bridge
 
@@ -103,19 +112,20 @@ name, description, tools, model, system prompt — and live in the agent directo
 
 | area | repo | change |
 |---|---|---|
-| coordinator role | client | voice skill / system prompt |
-| orchestration tool | client | new pi extension, loaded in `tmux.sh` |
-| subagent definitions | client | agent `.md` files |
+| coordinator role | client | voice skill / system prompt — done |
+| orchestration tool | client | `pi-extension/coordinator.ts`, loaded in `tmux.sh` — done |
+| subagent definitions | package | shipped `worker`/`scout`/`researcher`/`reviewer` — in use |
 | barge-in | server | VAD speech-onset → stop-speech |
 | message grouping | server + client skill | continuation vs. new-section logic |
 | spoken status | client bridge + server | activity → spoken hint |
 
 ## Phasing
 
-1. **Voice interaction first** — barge-in, spoken status, clarification. Improves what is
-   there now; no orchestration required.
-2. **Coordinator + background delegation** — the handoff and the parallel subagents.
-3. **Refine grouping** — continuation vs. new-section judgement.
+1. **Coordinator + background delegation** — done. The voice agent is the coordinator, has the
+   `subagent` tool, and its rules say hand off anything that is not an immediate answer.
+2. **Voice interaction** — barge-in (a confirmed stop, not a flinch) and spoken status. Not
+   built; server work.
+3. **Refine grouping** — continuation vs. new-section judgement. Not built.
 
 ## Decisions
 

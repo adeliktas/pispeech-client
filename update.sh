@@ -42,8 +42,9 @@ for candidate in "$(command -v node)" "$HOME"/.local/share/pi-node/node-*/bin/no
 done
 if [[ -n $NODE ]]; then
     "$NODE" test_bridge.mjs || die "the bridge test failed, nothing was changed"
+    "$NODE" test_coordinator.mjs || die "the coordinator test failed, nothing was changed"
 else
-    echo "  no node with TypeScript support (22.18+): skipping the bridge test"
+    echo "  no node with TypeScript support (22.18+): skipping the bridge and coordinator tests"
 fi
 
 say "stop"

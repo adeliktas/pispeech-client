@@ -57,8 +57,10 @@ fi
 
 # The voice session is its own agent: none of the user's coding setup (extensions, skills,
 # prompt templates, MCP) - those told it to end answers with a "skipped / risk" footer that
-# was then read out loud. The bridge adds the voice prompt as a section of the system prompt,
-# read again before every run, so editing SKILL.md applies to the next turn. Any
+# was then read out loud. Two extensions are loaded by path instead, and only those: the bridge
+# (speech in, speech out) and the coordinator (a subagent tool, so heavy work goes to children
+# and the conversation never waits). The bridge adds the voice prompt as a section of the system
+# prompt, read again before every run, so editing SKILL.md applies to the next turn. Any
 # --append-system-prompt replaces ~/.pi/agent/APPEND_SYSTEM.md; this one only says where pi runs.
 # Android: without a wake-lock Doze freezes the app and the session stops answering
 (( IS_TERMUX )) && command -v termux-wake-lock >/dev/null && termux-wake-lock
@@ -68,6 +70,7 @@ tmux new-session -d -s "$SESSION" -c "$D" -n voice \
         --session-id voice --session-dir '$D/sessions' --model '$MODEL' --thinking off \
         --no-extensions --no-skills --no-prompt-templates \
         -e '$D/pi-extension/voice-bridge.ts' \
+        -e '$D/pi-extension/coordinator.ts' \
         --append-system-prompt 'This machine: $CLIENT. Your working directory is on it.'"
 tmux set-option -t "$SESSION" remain-on-exit on
 

@@ -1,36 +1,66 @@
 #!/usr/bin/env bash
-# Bring this voice session up again from the inside: stop, reinstall, start, check.
+# Restart the voice client from inside it. The agent asks for this: the changes it just made
+# only apply to a session that starts after them, and the only thing in the way is the session
+# it is running in.
 #
-#   ./restart.sh              the agent asks for it: it survives its own restart
-#   ./restart.sh --now        same thing from the keyboard, ends this conversation mid-sentence
+#   ./restart.sh              hand the restart to a waiter, then stop this pi
+#   ./restart.sh --dry-run    show what would happen, touch nothing
+#   ./restart.sh --now        update in place - only right when nothing owns the session
 #
-# A restart ends the session, and the agent running in it is the session. So the work cannot
-# be done by the agent itself, it has to be done by something that outlives it. This uses tmux
-# for that: the restart is queued as a command in a pane of the session, the agent exits, and
-# tmux runs the update in the pane it was left in. Nothing else has to stay alive.
+# Doing it in place would be the obvious approach and is wrong: this shell is a child of pi, so
+# killing pi kills the script, and the pane's command ends with it. The work therefore happens
+# in restart-waiter.sh, started as a separate tmux session - the tmux server outlives any single
+# session, so the waiter survives what it is waiting for.
 #
-# The new session is started from this checkout, so a restart also picks up whatever changed
-# since it last started: install.sh is idempotent and copies the extension over again.
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd)
-CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/voice
-AUTH_FILE="$CONFIG/api-auth"
+CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/voice
+ENV_FILE="$CONFIG_DIR/client.env"
+[[ -r $ENV_FILE ]] && . "$ENV_FILE"   # before the defaults below: the file is the config
 SESSION=${VOICE_SESSION:-voice}
-NOW=0
-[[ ${1:-} == --now ]] && NOW=1
+WAITER_SESSION="$SESSION-restart"
 
-die() { printf 'restart failed: %s\n' "$*" >&2; exit 1; }
-[[ -x ./install.sh ]] || die "install.sh missing next to restart.sh"
-[[ -r $AUTH_FILE ]] || die "no $AUTH_FILE, this client was never installed"
-[[ -r $CONFIG/client.env ]] || die "no $CONFIG/client.env"
+# The pi of the first pane: tmux.sh runs it as the pane's command, so pi is the one child of
+# the shell tmux started for that pane.
+pane_pi_pid() {
+    local target=${1:-$SESSION:0.0} shell child
+    shell=$(tmux display-message -p -t "$target" '#{pane_pid}' 2>/dev/null) || return 1
+    [[ -n $shell ]] || return 1
+    child=$(awk '{print $1; exit}' "/proc/$shell/task/$shell/children" 2>/dev/null) || return 1
+    [[ -n ${child:-} ]] || return 1
+    printf '%s' "$child"
+}
 
-if (( NOW )); then
-    # at the keyboard: no reason to hand it over, just do it and lose the conversation
-    exec "$D/update.sh"
+case "${1:-}" in
+    --now)
+        # No session to restart: update.sh stops and starts the panes by hand. Only correct
+        # when nothing else is waiting on this session.
+        exec bash "$D/update.sh" ;;
+    --dry-run)
+        pid=$(pane_pi_pid) || { echo "no pi running in $SESSION:0.0 - nothing to restart"; exit 1; }
+        echo "would watch pi $pid ($(tr '\0' ' ' <"/proc/$pid/cmdline" | cut -c1-46))"
+        echo "then: stop it, clear session $SESSION, run tmux.sh start, log to $D/restart.log"
+        exit 0 ;;
+esac
+
+if ! command -v tmux >/dev/null 2>&1; then
+    echo "no tmux: run ./update.sh from somewhere that is not this session"
+    exit 1
 fi
 
-tmux has-session -t "$SESSION" 2>/dev/null || die "the $SESSION session is not running"
-# A restart that cannot be watched is a restart you do not notice failing: the update writes
-# its log next to the session it replaces, so "tmux attach" shows what went wrong.
-tmux send-keys -t "$SESSION:0.0" "cd '$D' && ./update.sh > '$D/restart.log' 2>&1" C-m
-exit 0
+PIPID=$(pane_pi_pid) || {
+    # Not living inside the session (a plain shell, another machine): nothing of ours has to
+    # survive the update, so the direct route is the right one.
+    echo "not running inside the $SESSION session - updating in place"
+    exec bash "$D/update.sh"
+}
+
+tmux kill-session -t "$WAITER_SESSION" 2>/dev/null
+if ! tmux new-session -d -s "$WAITER_SESSION" -c "$D" "bash '$D/restart-waiter.sh' '$PIPID'"; then
+    echo "could not start the waiter in its own session - nothing was restarted"
+    exit 1
+fi
+
+echo "restarting $SESSION: pi ($PIPID) stops now, a fresh session comes up in a few seconds"
+sleep 0.3
+kill -TERM "$PIPID" 2>/dev/null
