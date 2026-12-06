@@ -20,6 +20,11 @@ AUTH_FILE="$CONFIG_DIR/api-auth"
 ENV_FILE="$CONFIG_DIR/client.env"
 [[ -r $ENV_FILE ]] && . "$ENV_FILE"   # before the defaults below: the file is the config
 SESSION=${VOICE_SESSION:-voice}
+# tmux matches session names by PREFIX, so no other session of this client may be named something
+# that starts with $SESSION - -t "$SESSION" would then find the wrong one. That is how a
+# self-restart lost the voice session on 2026-12-06: the waiter ran as "voice-restart", the real
+# session was already killed, so the guard below answered "yes" about the waiter, this script
+# printed "already running", started nothing and exited 0. restart.sh keeps the waiter off the prefix.
 API_URL=${VOICE_API_URL:-https://www.deliktas.de/voice}
 # a pinned model beats the router default: some default routes abort mid-request
 MODEL=${VOICE_MODEL:-deepseek/deepseek-flash}

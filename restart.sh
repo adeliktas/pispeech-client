@@ -18,7 +18,11 @@ CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/voice
 ENV_FILE="$CONFIG_DIR/client.env"
 [[ -r $ENV_FILE ]] && . "$ENV_FILE"   # before the defaults below: the file is the config
 SESSION=${VOICE_SESSION:-voice}
-WAITER_SESSION="$SESSION-restart"
+# The waiter must NOT be named "$SESSION-restart": tmux matches session names by prefix, so while
+# the waiter is alive -t "$SESSION" finds it, and tmux.sh then reports "already running" for a
+# session it did not start (this lost the voice session on 2026-12-06). "restart-$SESSION" is not
+# a prefix match for $SESSION, so the two names can never be confused.
+WAITER_SESSION="restart-$SESSION"
 
 # The pi of the first pane: tmux.sh runs it as the pane's command, so pi is the one child of
 # the shell tmux started for that pane.

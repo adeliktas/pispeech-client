@@ -29,5 +29,17 @@ say "pi gone; clearing $SESSION and starting fresh"
 tmux kill-session -t "$SESSION" 2>/dev/null
 sleep 1
 bash "$D/tmux.sh" start >>"$LOG" 2>&1
-say "tmux.sh start returned $? - voice should be back"
+rc=$?
+
+# Ask tmux, not the script. The exit code of tmux.sh is 0 both when it starts something and when
+# it decides the session already exists, and that is exactly how a restart went silently missing:
+# the name check matched the waiter session, nothing started, and the log still read "should be
+# back". display-message on pane 0.0 gives one value and catches remain-on-exit keeping a session
+# whose pi is gone (list-panes would return every pane of the window, not just pane 0).
+dead=$(tmux display-message -p -t "$SESSION:0.0" '#{pane_dead}' 2>/dev/null)
+case $dead in
+    0) say "tmux.sh start returned $rc - $SESSION is back" ;;
+    1) say "FAILED: session $SESSION is up but its pane is dead - look: tmux attach -t $SESSION" ;;
+    *) say "FAILED: no session $SESSION (tmux.sh returned $rc) - start it by hand: $D/tmux.sh" ;;
+esac
 sleep 5   # stay up long enough that this session's own log is the last word, not a torn line
