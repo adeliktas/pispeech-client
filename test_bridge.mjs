@@ -91,6 +91,13 @@ check(JSON.stringify(levels) === JSON.stringify(["model:fast", "low"]), `what pi
 check(sent[sent.length - 1][0] === "[voice] and this one still arrives",
   "a failing request stopped the bridge");
 
+// the api forgot the list (it restarted, pi did not): one line asks for it again
+const lost = records().length;
+appendFileSync(IN, JSON.stringify({ capabilities: true }) + "\n");
+await tick();
+check(JSON.stringify(records().slice(lost)) === JSON.stringify([{ models: ["acme/fast", "acme/big"] }]),
+  `a lost model list was not repeated: ${JSON.stringify(records().slice(lost))}`);
+
 // an answer streams sentence by sentence, the rest comes with message_end
 const msg = (text, extra = {}) => ({ message: { role: "assistant", content: [{ type: "text", text }], ...extra } });
 const streamed_from = records().length;

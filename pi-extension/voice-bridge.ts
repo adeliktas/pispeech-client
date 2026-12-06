@@ -135,7 +135,7 @@ export default function (pi: any) {
       } catch {
         continue; // not ours
       }
-      const { id, text: said, abort, model, thinking } = request;
+      const { id, text: said, abort, model, thinking, capabilities: again } = request;
       if (id !== undefined) {
         if (delivered.has(id)) continue; // never twice, whatever happens upstream
         remember(id);
@@ -145,6 +145,9 @@ export default function (pi: any) {
       // exception here would take the timer - and with it the bridge - down.
       try {
         if (abort) stop();
+        // the api forgets the model list when *it* restarts; pi is still running and would
+        // never offer it again, so it is asked for on the next poll
+        else if (again) capabilities();
         else if (model) applyModel(String(model));
         else if (thinking) {
           pi.setThinkingLevel(String(thinking)); // clamped to what the model supports

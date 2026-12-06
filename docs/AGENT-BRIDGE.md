@@ -48,7 +48,11 @@ restart never replays old answers.
   `{"thinking": "low"}` come from the page's dropdowns and change the Pi session itself: no
   message, no turn. An unknown model name is refused out loud instead of silently keeping the
   old one. At start the extension posts `{"models": [...]}` — what this session can answer
-  with — and that list is what the dropdown offers.
+  with — and that list is what the dropdown offers. The list lives as long as the API process,
+  not as long as pi: after a restart of the *server* the next `/pending` answer carries
+  `"want_models": true`, `agent-pull.py` turns that into `{"capabilities": true}`, and the
+  extension posts the list again. Without that the picker would stay empty until the agent was
+  restarted too.
 
 ## Records the bridge posts
 

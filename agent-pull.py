@@ -101,6 +101,7 @@ def agent_alive():
 def pull():
     """Long-poll for work, but only while pi is there to read it."""
     backoff, said_waiting = 0.3, False
+    asked_caps = 0.0  # when pi was last told to repeat its model list
     while True:
         if not agent_alive():
             if not said_waiting:
@@ -112,8 +113,9 @@ def pull():
             log("pi is back - taking work again")
             said_waiting = False
         try:
-            items = request(f"/pending?client={urllib.parse.quote(CLIENT)}&wait={WAIT_S}",
-                            timeout=WAIT_S + 15).get("items", [])
+            pending = request(f"/pending?client={urllib.parse.quote(CLIENT)}&wait={WAIT_S}",
+                              timeout=WAIT_S + 15)
+            items = pending.get("items", [])
             backoff = 0.3
         except Exception as error:  # noqa: BLE001 - the API host may be down
             log(f"pending failed ({error}), retrying in {backoff:.0f}s")
@@ -128,6 +130,14 @@ def pull():
             if item.get("text"):
                 publish("input", item["text"])
             log(f"-> agent: {'abort' if item.get('abort') else item.get('text', '')[:70]}")
+        # the API knows what pi can answer with only for as long as its own process lives: when
+        # the *server* restarted, pi is still running and would never send the list again. Ask
+        # for it, slowly, or the page's model picker stays empty until the agent is restarted.
+        if pending.get("want_models") and time.time() - asked_caps > 10:
+            asked_caps = time.time()
+            with open(IN_LOG, "a") as handle:
+                handle.write(json.dumps({"capabilities": True}) + "\n")
+            log("-> agent: capabilities (the api lost the model list)")
 
 
 def push():
