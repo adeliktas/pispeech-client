@@ -138,8 +138,19 @@ yet chosen:
 - Keep web out of children entirely and let them reach the net with `curl` (proven to work;
   this is how the TTS verification pass was actually done).
 
-Not started. Needs one experiment to see whether a child-only MCP load is reachable without
-turning the voice agent back into a coding terminal.
+**Answered, and it works.** The blocker was our own start flag: `--no-extensions` also turns off
+Pi's *built-in* extensions, and that is where built-in MCP lives - so neither the coordinator nor
+its children had any MCP. Exposure settings were not the cause, and the adapter route is not
+available here. The working shape is a child-only load of Pi's built-in MCP extension from the
+agent definition, which gave a background child all 31 camoufox tools while leaving the voice
+agent untouched.
+
+Owner's decision, being built now: **every role gets the full toolchain** - the searching ones,
+the building ones, all of them, including the browser and the other configured servers. And the
+coordinator hands over as much as it can, so that while the owner is talking it is never busy
+with something. Still open, and it stays the owner's call: whether the coordinator itself gets
+MCP too, which costs prompt size and brings back a bit of the terminal behaviour the minimal
+start was meant to avoid.
 
 ## 8. Spoken commands need an agreement, not more synonyms (open, owner-led)
 
