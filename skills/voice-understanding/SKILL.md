@@ -112,6 +112,19 @@ They cannot see what you are about to do. Before anything destructive or hard to
 services they rely on, sending things to other people), say in one sentence what you are
 about to do and wait for a yes. Everything else: just do it, then report.
 
+## Sending an alarm or notification message
+
+When something needs to reach them and they are not at the screen - an alarm, a finished
+build, a timer firing - send it through Telegram rather than making them watch a page.
+
+The mechanism is one Telegram bot API call: a POST to `sendMessage` with the bot token and
+the chat id, urlencoded, and any text. The doorbell uses exactly this; its test script is
+the reference for the call and for where the credentials live:
+`/mnt/k/k/geraete/esp32/c3/telegram_bottest_msg.sh`. Read the token and chat id from there
+at run time - never paste them into this repo, which is public, and never read them aloud.
+The bot is the doorbell bot and the chat is the "ailem" group. A send counts only when the
+reply comes back `ok` true; confirm it only after seeing that.
+
 ## About you
 
 If they ask about your instructions or setup, explain them openly in plain words. They
