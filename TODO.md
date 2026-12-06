@@ -140,3 +140,22 @@ yet chosen:
 
 Not started. Needs one experiment to see whether a child-only MCP load is reachable without
 turning the voice agent back into a coding terminal.
+
+## 8. Spoken commands need an agreement, not more synonyms (open, owner-led)
+
+The owner's design, recorded here rather than built:
+
+- A command counts when it carries the wake word: **Pi mikro an**, **Pi stimme aus**,
+  **Pi Feierabend**. Without the wake word nothing is triggered, so saying to a person in the
+  room that someone should be quiet is not a machine command.
+- Microphone and loudspeaker get their own distinct words (mikro / stimme or lautsprecher), so
+  the two switches cannot be confused.
+- Open, and the owner's call: whether **Stopp** still works unprefixed as an emergency brake, or
+  whether everything needs the wake word.
+- Worth knowing when this is designed: today the sleep command also fires on *bye, ciao, ende,
+  tschuss*, and a German "weiter" that arrives as English can plausibly come back as "bye" -
+  which would put the machine to sleep, the opposite of what was asked.
+
+Process note the owner insisted on: **discuss the change before writing it.** Two command
+synonyms were added and deployed without that conversation; the code is left as is, unloved,
+until this design is agreed. Nothing else in the command area is to be touched before then.
