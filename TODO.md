@@ -187,6 +187,16 @@ owner hears the tail of an answer without ever having heard its middle. What the
   the next answer - without repeating what the owner already heard, and only while it is still
   relevant (their own wording).
 
-Undecided: whether the voice resumes *mid-sentence* as if uninterrupted, or simply finishes the
-thought in its own words in the next answer. That choice changes how much the page has to track
-(word position versus sentence position), so it should be made before anything is built.
+**Decided: no mid-sentence resume.** The cut part is picked up in the *next* answer, and only
+after a judgement, in the owner's words:
+
+- Answer what they just asked **first**. If their interruption opened a different topic, that
+  topic comes first and the old one waits.
+- Then judge, from how short and what kind of interruption it was, whether what was left unsaid
+  is still relevant. If it isn't - they interrupted rightly, because the rest wasn't wanted -
+  **nothing is repeated.**
+- Never replay what was already heard; carry only the part that was never spoken.
+- When the judgement is not clear, **ask** before picking the old thread back up. Discussion
+  beats guessing, here as everywhere else.
+
+So the page only needs sentence position, not word position - the simpler of the two designs.
