@@ -150,8 +150,11 @@ The owner's design, recorded here rather than built:
   room that someone should be quiet is not a machine command.
 - Microphone and loudspeaker get their own distinct words (mikro / stimme or lautsprecher), so
   the two switches cannot be confused.
-- Open, and the owner's call: whether **Stopp** still works unprefixed as an emergency brake, or
-  whether everything needs the wake word.
+- **Stopp is decided.** It is the emergency word and needs no wake word: said on its own (not
+  inside a sentence), it must stop everything - the answer, the voice, and the running
+  background jobs. Their work is **paused, not thrown away**: on the next **Weiter** the
+  coordinator resumes them, which is the same thing as sending them a continue. Nothing running
+  is deleted by a stop.
 - Worth knowing when this is designed: today the sleep command also fires on *bye, ciao, ende,
   tschuss*, and a German "weiter" that arrives as English can plausibly come back as "bye" -
   which would put the machine to sleep, the opposite of what was asked.
