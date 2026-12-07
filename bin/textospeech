@@ -11,7 +11,8 @@ Antworten des Agenten spricht.
 
 Ausgänge und ihre Exit-Codes, damit ein Skript erkennen kann, ob wirklich gesprochen wurde:
     0 angenommen, wird gesprochen          (200)
-    3 gehalten, kann verworfen werden      (202 - die Sprachausgabe des Fensters ist aus)
+    3 gehalten, kann verworfen werden      (202 - dieses Fenster ist stumm: eigene Lautstärke
+                                             null oder der gemeinsame Schalter aus)
     1 abgelehnt oder nicht erreichbar      (409 kein offenes Fenster, 401, Netzwerk)
     2 Eingabe oder Konfiguration fehlt
 
@@ -46,8 +47,9 @@ textospeech - Text durch den offenen Voice-Tab vorlesen lassen
 
 Ohne offenes Fenster sagt der Befehl das und wird nicht still Erfolg melden.
 
-Exit-Code 0: wird gesprochen. 3: gehalten, weil die Sprachausgabe aus ist - ohne dass sie
-angeht, wird der Text verworfen. 1: abgelehnt (kein Fenster, Zugriff) oder nicht erreichbar.
+Exit-Code 0: wird gesprochen. 3: gehalten, weil das Fenster stumm ist (Lautstärke oder
+Schalter aus) - ohne dass es hörbar wird, wird der Text verworfen. 1: abgelehnt (kein Fenster,
+Zugriff) oder nicht erreichbar.
 2: kein Text oder kein Server.
 """
 
@@ -176,13 +178,14 @@ def main(argv, stdin=sys.stdin):
         except (urllib.error.URLError, OSError, ValueError):
             fail(f"Voice-Server nicht erreichbar: {server}", code=1)
         sent += 1
-        if answer.get("state") == "held":      # 202: die Sprachausgabe dieses Fensters ist aus
+        if answer.get("state") == "held":      # 202: dieses Fenster hört gerade nichts
             held += 1
             seconds = answer.get("seconds", "")
     if held:
-        print(f"{held} von {sent} Stücken gehalten: die Sprachausgabe ist aus. Ohne dass sie "
-              f"angeht, wird der Text verworfen" + (f" ({seconds} Sekunden)" if seconds else "")
-              + "; gesprochen wird er nur, wenn sie vorher angeht")
+        print(f"{held} von {sent} Stücken gehalten: dieses Fenster ist stumm (seine Lautstärke "
+              f"oder der gemeinsame Schalter ist aus). Ohne dass es hörbar wird, wird der Text "
+              "verworfen" + (f" ({seconds} Sekunden)" if seconds else "") +
+              "; gesprochen wird er nur, wenn es vorher hörbar wird")
         sys.exit(HELD_EXIT)
     print(f"{sent} Stück an den Voice-Tab übergeben - wird gesprochen")
 
