@@ -208,7 +208,7 @@ after a judgement, in the owner's words:
 
 So the page only needs sentence position, not word position - the simpler of the two designs.
 
-## 10. Drop recognition junk before it reaches the agent (agreed idea, not built)
+## 10. Drop recognition junk before it reaches the agent (partly built; the level floor is open)
 
 Once, input that nobody spoke arrived: single characters, and a German sentence the owner never
 said, while his microphone was supposedly off - and it became a spoken answer. He closed the
@@ -224,3 +224,13 @@ incident, so this is a standing rule rather than an open problem.
 - Two candidates if it ever happens again: whisper inventing text over near-silence, and the
   microphone button, which since the fix never greys out and wakes recognition on a tap, so a
   pocket tap can open the microphone.
+- **Built (server, 2026-12-07)**, three small things: an absolute level floor in `vad.py` (an
+  utterance is dropped when rms < 0,02 and peak < 0,05), a text filter in `serve.py` (a
+  transcription without a letter or a digit never reaches the agent, and the drop is logged), and
+  the page's microphone mute now really stops uploads instead of only zeroing the gain.
+- **Open, owner's call: the floor is absolute, so quiet-but-real speech is dropped.** Measured on
+  the live box, a real sentence at rms 0,007 (very quiet, or far from the microphone) is now thrown
+  away, while the quietest near-field speech seen so far sits at rms 0,071 and the junk clips the
+  floor is meant for sit at rms 0,0005-0,0024. A relative or adaptive
+  floor — the level against what this room and this microphone normally deliver — is the way to
+  keep the junk out without losing the soft voice, and it is a decision, not a bug.
