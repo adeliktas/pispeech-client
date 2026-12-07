@@ -9,6 +9,12 @@ Der Text geht an POST /say auf dem Voice-Server und landet in der Sprech-Wartesc
 des Browser-Fensters, das die Voice-Seite offen hat - dasselbe Fenster, das auch die
 Antworten des Agenten spricht.
 
+Ausgänge und ihre Exit-Codes, damit ein Skript erkennen kann, ob wirklich gesprochen wurde:
+    0 angenommen, wird gesprochen          (200)
+    3 gehalten, kann verworfen werden      (202 - die Sprachausgabe des Fensters ist aus)
+    1 abgelehnt oder nicht erreichbar      (409 kein offenes Fenster, 401, Netzwerk)
+    2 Eingabe oder Konfiguration fehlt
+
 Konfiguration wird nur gelesen und nie ausgegeben: VOICE_API_URL und VOICE_CLIENT aus
 ~/.config/voice/client.env, die Zugangsdaten aus ~/.config/voice/api-auth. Beides lässt
 sich mit --server und --auth übergeben.
@@ -27,6 +33,7 @@ ENV_FILE = os.path.join(CONFIG, "client.env")
 AUTH_FILE = os.path.join(CONFIG, "api-auth")
 ITEM_CHARS = 300    # was ein Fenster in einem Atemzug spricht; länger wird vorher zerteilt
 MAX_CHARS = 20000   # alles darüber ist ein Fehler im Aufrufer, keine Ansage
+HELD_EXIT = 3       # eigener Exit-Code für "gehalten": nicht gesprochen, aber auch kein Fehler
 
 USAGE = """
 textospeech - Text durch den offenen Voice-Tab vorlesen lassen
@@ -38,6 +45,10 @@ textospeech - Text durch den offenen Voice-Tab vorlesen lassen
     textospeech --auth DATEI         andere Zugangsdatei user:password (sonst api-auth)
 
 Ohne offenes Fenster sagt der Befehl das und wird nicht still Erfolg melden.
+
+Exit-Code 0: wird gesprochen. 3: gehalten, weil die Sprachausgabe aus ist - ohne dass sie
+angeht, wird der Text verworfen. 1: abgelehnt (kein Fenster, Zugriff) oder nicht erreichbar.
+2: kein Text oder kein Server.
 """
 
 
@@ -155,17 +166,25 @@ def main(argv, stdin=sys.stdin):
         fail(f"kein Server: --server geben oder VOICE_API_URL in {ENV_FILE} setzen")
     auth = credentials(options.get("auth", "") or AUTH_FILE)
     pieces = chunks(read_input(parts, stdin))
-    sent = 0
+    sent, held, seconds = 0, 0, ""
     for piece in pieces:
         try:
-            say(server, auth, options.get("session", ""), piece)
+            answer = say(server, auth, options.get("session", ""), piece)
         except urllib.error.HTTPError as error:
             fail(reason(error) + (f" - {sent} von {len(pieces)} Stücken waren schon unterwegs"
                                   if sent else ""), code=1)
         except (urllib.error.URLError, OSError, ValueError):
             fail(f"Voice-Server nicht erreichbar: {server}", code=1)
         sent += 1
-    print(f"{sent} Stück an den Voice-Tab übergeben")
+        if answer.get("state") == "held":      # 202: die Sprachausgabe dieses Fensters ist aus
+            held += 1
+            seconds = answer.get("seconds", "")
+    if held:
+        print(f"{held} von {sent} Stücken gehalten: die Sprachausgabe ist aus. Ohne dass sie "
+              f"angeht, wird der Text verworfen" + (f" ({seconds} Sekunden)" if seconds else "")
+              + "; gesprochen wird er nur, wenn sie vorher angeht")
+        sys.exit(HELD_EXIT)
+    print(f"{sent} Stück an den Voice-Tab übergeben - wird gesprochen")
 
 
 if __name__ == "__main__":

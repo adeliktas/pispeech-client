@@ -49,7 +49,7 @@ endless = "wort " * 200
 assert textospeech.chunks(endless) == [endless.strip()], "ein Satz ohne Ende wurde zerrissen"
 
 # --- Versand: ein Stück pro Satz, Kennung und Zugangsdaten kommen an --------------------
-SEEN, MODE = [], {"status": 200}
+SEEN, MODE = [], {"status": 200, "body": '{"ok": true, "state": "spoken"}'}
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -59,7 +59,7 @@ class Stub(BaseHTTPRequestHandler):
         self.send_response(MODE["status"])
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(b'{"ok": true}' if MODE["status"] == 200 else b'{"error": "no open page"}')
+        self.wfile.write(MODE["body"].encode())
 
     def log_message(self, *args):   # der Stub ist hier, um gehört zu werden, nicht zu reden
         pass
@@ -102,6 +102,18 @@ code, out, err = run(["horch mal wer da hoert"])
 assert code == 1, (code, err)
 assert "kein Voice-Tab offen" in err, err
 MODE["status"] = 200
+
+# --- die drei Ausgänge: eigener Exit-Code, eigene Meldung ---------------------------------
+# Ein Skript soll pruefen koennen, ob wirklich gesprochen wurde: "gehalten" darf nicht wie
+# Erfolg aussehen (Exit 0) und ein Fehler nicht wie "gehalten" (Exit 3).
+MODE.update(status=202, body='{"ok": true, "state": "held", "seconds": 15}')
+code, out, err = run(["gehalten, weil die ausgabe aus ist"])
+assert code == 3, (code, out, err)
+assert "gehalten" in out and "15" in out, out
+MODE.update(status=200, body='{"ok": true, "state": "spoken"}')
+code, out, err = run(["wird gesprochen"])
+assert code == 0, (code, out, err)
+assert "wird gesprochen" in out, out
 
 server.shutdown()
 code, out, err = run(["hoerbar"])         # derselbe Port, jetzt weg

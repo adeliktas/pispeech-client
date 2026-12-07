@@ -125,7 +125,7 @@ without a real certificate; not needed behind apache).
 | `./update.sh` | `--no-start` (stop and reinstall only) |
 | `./tmux.sh` | no argument = start/attach, `start`, `stop`, `status` |
 | `speechtext` / `speechreply` | `-w` wait for the next, `-f` follow, `-c` copy to clipboard |
-| `textospeech` | `--session` one named page, `--server`, `--auth`; text as argument or through a pipe |
+| `textospeech` | `--session` one named page, `--server`, `--auth`; text as argument or through a pipe. Exit 0 = it will be spoken, 3 = held (the page's voice is off, so it may be dropped), 1 = refused or unreachable |
 
 ## The agent's instructions
 
