@@ -91,11 +91,17 @@ All three need research before code.
 ## 6. Voice quality (the owner's main complaint about the sound itself)
 
 The voice sounds robotic and static. A research pass found two causes that are **not** the model,
-both being fixed under the coordinator, plus a hard hardware limit:
+plus a hard hardware limit. Both free fixes are **still unbuilt**: two subagent attempts aborted
+before producing anything, so treat the wording below as a plan, not as work in progress. The
+whole reasoning, the ranked candidate list and what has actually been measured live in
+[docs/TTS-IDEAS.md](docs/TTS-IDEAS.md) - read that before touching this, and re-verify anything
+dated.
 
-- [ ] Sentence chunking split at `". "` only, so every sentence was synthesized alone and no
-      prosody could span a boundary. Being fixed (client bridge) with German-aware rules.
-- [ ] Playback is a bare gain node - no normalisation, no EQ, no limiter. Being fixed (page).
+- [ ] **Sentence chunking** splits at `". "` only, so every sentence is synthesized alone and no
+      prosody can span a boundary - which is why the voice never changes rhythm the way a person
+      does. Fix: German-aware clause rules, and chunks that keep short sentences together.
+- [ ] **Playback** is a bare gain node - no normalisation, no EQ, no limiter, nothing to even out
+      levels or soften the top end. Fix: a small audio chain on the page.
 - [ ] **Hardware wall**: the server's GPU is a GTX 750 Ti, 2 GB, compute capability 5.0 - no
       tensor cores, no usable fp16/bf16. A large modern TTS model is a wall here, not a slowdown,
       and the CPU (no AVX2) cannot carry it either. The "sounds like a cloud voice" tier needs a
