@@ -26,17 +26,19 @@ had been impossible: the script died with the agent it was restarting.
 
 ## 1. Ship what is already written
 
-Uncommitted and unpushed work sits in both repos. The remote is the source of truth, so
-finishing here unblocks everything else.
+Nothing is written down here that is still sitting uncommitted: both worktrees are clean, and
+`git status -sb` on this repo matches `origin/main`. What is left in this section is the server
+repo's missing remote, which is the owner's decision, not a forgotten commit.
 
-- [ ] Commit `restart.sh`, `docs/COORDINATOR.md`, `docs/FUTURE.md`, this file.
+- [x] Shipped in `d9ebbbe`: `restart.sh`, `docs/COORDINATOR.md`, `docs/FUTURE.md`, this file -
+      all four are on `origin/main`, verified against the remote with `git ls-remote`.
 - [x] **History question decided: leave it.** The repo is public and its early commits contain
       two snapshots of an old session transcript (~40 KB of spoken sentences). Checked against
       the voice API password, its user:password pair, the Telegram bot token and the chat id: no
       credential appears in either blob. The owner wants those transcripts readable on GitHub, so
       no history rewrite and no fresh repo. Do not 'fix' this again.
 - [ ] The server repo has no remote by the owner's choice: it stays local until the stack runs
-      well, then gets published. 53 commits live only on this machine - no backup off-box, which
+      well, then gets published. 68 commits live only on this machine - no backup off-box, which
       is the risk to remember.
 
 ## 2. Security, before more exposure
