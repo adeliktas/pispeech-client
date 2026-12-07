@@ -201,3 +201,20 @@ after a judgement, in the owner's words:
   beats guessing, here as everywhere else.
 
 So the page only needs sentence position, not word position - the simpler of the two designs.
+
+## 10. Drop recognition junk before it reaches the agent (agreed idea, not built)
+
+Once, input that nobody spoke arrived: single characters, and a German sentence the owner never
+said, while his microphone was supposedly off - and it became a spoken answer. He closed the
+incident, so this is a standing rule rather than an open problem.
+
+- **Before the agent, not after.** Nothing reaches the agent unless it looks like a real
+  utterance, so a hallucination cannot even become a spoken reply.
+- **What counts as junk**: empty, punctuation-only (a lone `.` or `?`), a single contentless
+  token, whisper's known inventions on silence (`Danke`, `Vielen Dank`, `Bye Tom`), and the same
+  junk arriving again within a short window - repetition is the tell.
+- **One cheap decision per utterance, on the way out, before sending**, and every drop logged, so
+  a false drop is visible instead of silent.
+- Two candidates if it ever happens again: whisper inventing text over near-silence, and the
+  microphone button, which since the fix never greys out and wakes recognition on a tap, so a
+  pocket tap can open the microphone.
