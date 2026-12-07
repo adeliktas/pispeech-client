@@ -108,12 +108,13 @@ chmod 600 "$CONFIG/api-auth"
 echo "  credentials stored in $CONFIG/api-auth (0600)"
 echo "  this machine is called '$VOICE_CLIENT' in the page"
 
-say "commands: speechtext / speechreply"
+say "commands: speechtext / speechreply / textospeech"
 ln -sfn "$HERE/bin/speech" "$BINDIR/speechtext"
 ln -sfn "$HERE/bin/speech" "$BINDIR/speechreply"
+ln -sfn "$HERE/bin/textospeech" "$BINDIR/textospeech"   # Ansage durch den offenen Voice-Tab
 case ":$PATH:" in
     *":$BINDIR:"*) ;;
-    *) echo "  note: $BINDIR is not on PATH, so speechtext will not be found there."
+    *) echo "  note: $BINDIR is not on PATH, so speechtext and textospeech will not be found there."
        echo "        add to ~/.bashrc or ~/.config/fish/config.fish:"
        echo "          export PATH=\"$BINDIR:\$PATH\"" ;;
 esac
@@ -160,6 +161,7 @@ cat <<EOF
   attach later:        tmux attach -t voice
   speech to text now:  speechtext      (last thing the mic heard)
                        speechreply     (last answer the agent gave)
+  say it out loud:     textospeech "Klingel, wer steht draussen"   (through the open page tab)
   every transcript:    $HOME/.local/state/voice/history.jsonl
   buffers:             $HOME/.local/state/voice/{input.txt,reply.txt}
 

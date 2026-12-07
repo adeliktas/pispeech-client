@@ -52,6 +52,7 @@ The installer writes:
 | `~/.config/voice/client.env` | `VOICE_API_URL=...` and `VOICE_MODEL=...`, read by `tmux.sh` |
 | `~/.local/bin/speechtext` | print what the mic last heard |
 | `~/.local/bin/speechreply` | print the agent's last answer |
+| `~/.local/bin/textospeech` | say any text out loud, through the browser tab that has the page open |
 
 ## Using it
 
@@ -74,6 +75,7 @@ speechtext              # what it heard
 speechreply             # what it answered
 speechtext -w           # block until the next sentence, print it
 speechtext -c           # to the clipboard
+textospeech "Klingel, wer steht draussen"   # say this now, through the open page tab
 tail -f ~/.local/state/voice/history.jsonl
 ```
 
@@ -123,6 +125,7 @@ without a real certificate; not needed behind apache).
 | `./update.sh` | `--no-start` (stop and reinstall only) |
 | `./tmux.sh` | no argument = start/attach, `start`, `stop`, `status` |
 | `speechtext` / `speechreply` | `-w` wait for the next, `-f` follow, `-c` copy to clipboard |
+| `textospeech` | `--session` one named page, `--server`, `--auth`; text as argument or through a pipe |
 
 ## The agent's instructions
 

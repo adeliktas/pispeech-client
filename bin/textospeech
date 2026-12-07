@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""textospeech - beliebigen Text durch den offenen Voice-Tab vorlesen lassen.
+
+    textospeech "Klingel: wer steht draussen?"
+    echo "die Wäsche ist fertig" | textospeech
+    textospeech --session ID "nur in dieses Fenster"
+
+Der Text geht an POST /say auf dem Voice-Server und landet in der Sprech-Warteschlange
+des Browser-Fensters, das die Voice-Seite offen hat - dasselbe Fenster, das auch die
+Antworten des Agenten spricht.
+
+Konfiguration wird nur gelesen und nie ausgegeben: VOICE_API_URL und VOICE_CLIENT aus
+~/.config/voice/client.env, die Zugangsdaten aus ~/.config/voice/api-auth. Beides lässt
+sich mit --server und --auth übergeben.
+"""
+import base64
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voice")
+ENV_FILE = os.path.join(CONFIG, "client.env")
+AUTH_FILE = os.path.join(CONFIG, "api-auth")
+ITEM_CHARS = 300    # was ein Fenster in einem Atemzug spricht; länger wird vorher zerteilt
+MAX_CHARS = 20000   # alles darüber ist ein Fehler im Aufrufer, keine Ansage
+
+USAGE = """
+textospeech - Text durch den offenen Voice-Tab vorlesen lassen
+
+    textospeech "Text"              Text vorlesen
+    echo "Text" | textospeech        auch durch die Pipe
+    textospeech --session ID "Text"  in ein bestimmtes Fenster (sonst das älteste offene)
+    textospeech --server URL         anderer Server (sonst VOICE_API_URL aus client.env)
+    textospeech --auth DATEI         andere Zugangsdatei user:password (sonst api-auth)
+
+Ohne offenes Fenster sagt der Befehl das und wird nicht still Erfolg melden.
+"""
+
+
+def fail(message, code=2):
+    """Kurze klare Meldung auf stderr und Exit-Code. Kein Traceback, kein Stapeltext."""
+    print(f"textospeech: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def setting(name, argv_value=""):
+    """Erst was auf der Kommandozeile oder in der Umgebung steht, dann client.env."""
+    if argv_value:
+        return argv_value.strip()
+    if os.environ.get(name):
+        return os.environ[name].strip()
+    try:
+        with open(ENV_FILE) as handle:
+            for line in handle:
+                key, _, value = line.strip().partition("=")
+                if key == name:
+                    return value.strip().strip("\"'")
+    except OSError:
+        pass
+    return ""
+
+
+def credentials(auth_file):
+    """user:password für die Basic-Auth. Der Inhalt wird nie ausgegeben, auch hier nicht."""
+    try:
+        with open(auth_file) as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def read_input(parts, stdin):
+    """Der Text: Argumente, oder was durch die Pipe kommt. Leer ist ein Fehler, keine Ansage."""
+    text = " ".join(parts).strip()
+    if not text:
+        if stdin.isatty():
+            fail("kein Text: als Argument oder durch die Pipe geben (textospeech --help)")
+        text = stdin.read().strip()
+    if not text:
+        fail("kein Text: die Eingabe war leer")
+    if len(text) > MAX_CHARS:
+        fail(f"Text ist {len(text)} Zeichen lang - bitte in Stücken schicken (mehr als "
+             f"{MAX_CHARS} Zeichen sende ich nicht)")
+    return text
+
+
+def chunks(text):
+    """Langer Text in Sätze zerlegt, kurze werden an den vorherigen gehängt.
+
+    shortcut: ein einziger Satz ohne Satzzeichen, der länger als ITEM_CHARS ist, bleibt ein
+    Stück - der Server teilt ihn erst für die Sprachsynthese.
+    """
+    if len(text) <= ITEM_CHARS:
+        return [text]
+    out = []
+    for part in [p.strip() for p in re.split(r"(?<=[.!?:])\s+", text) if p.strip()]:
+        if out and len(out[-1]) + len(part) + 1 <= ITEM_CHARS:
+            out[-1] += " " + part
+        else:
+            out.append(part)
+    return out
+
+
+def say(server, auth, session, text):
+    """Ein Stück Text an POST /say; antwortet, was der Server darüber sagt."""
+    path = "/say" + (f"?session={urllib.parse.quote(session)}" if session else "")
+    headers = {"Content-Type": "application/json"}
+    if auth:
+        headers["Authorization"] = "Basic " + base64.b64encode(auth.encode()).decode()
+    request = urllib.request.Request(server + path, data=json.dumps({"text": text}).encode(),
+                                     headers=headers)
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.load(response)
+
+
+def parse(argv):
+    """--session, --server, --auth und der Rest als Argumente; hier gibt es die Hilfe."""
+    options, parts = {}, []
+    while argv:
+        word = argv.pop(0)
+        if word in ("-h", "--help"):
+            print(USAGE.strip())
+            sys.exit(0)
+        if word.startswith("--"):
+            if not argv:
+                fail(f"{word} braucht einen Wert (textospeech --help)")
+            options[word[2:]] = argv.pop(0)
+        else:
+            parts.append(word)
+    unknown = sorted(set(options) - {"session", "server", "auth"})
+    if unknown:
+        fail(f"unbekannte Option: --{unknown[0]} (textospeech --help)")
+    return options, parts
+
+
+def reason(error):
+    """Warum der Server abgelehnt hat, in einem deutschen Satz statt einer API-Meldung."""
+    if error.code in (401, 403):
+        return "Zugriff abgelehnt - Zugangsdaten prüfen (Standardspeicher: " + AUTH_FILE + ")"
+    if error.code == 409:
+        return "kein Voice-Tab offen - die Voice-Seite im Browser öffnen und offen lassen"
+    if error.code == 400:
+        return "der Server wollte den Text nicht (leer oder kaputtes Json)"
+    return f"Voice-Server antwortete mit {error.code}"
+
+
+def main(argv, stdin=sys.stdin):
+    options, parts = parse(argv)
+    server = setting("VOICE_API_URL", options.get("server", "")).rstrip("/")
+    if not server:
+        fail(f"kein Server: --server geben oder VOICE_API_URL in {ENV_FILE} setzen")
+    auth = credentials(options.get("auth", "") or AUTH_FILE)
+    pieces = chunks(read_input(parts, stdin))
+    sent = 0
+    for piece in pieces:
+        try:
+            say(server, auth, options.get("session", ""), piece)
+        except urllib.error.HTTPError as error:
+            fail(reason(error) + (f" - {sent} von {len(pieces)} Stücken waren schon unterwegs"
+                                  if sent else ""), code=1)
+        except (urllib.error.URLError, OSError, ValueError):
+            fail(f"Voice-Server nicht erreichbar: {server}", code=1)
+        sent += 1
+    print(f"{sent} Stück an den Voice-Tab übergeben")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except KeyboardInterrupt:
+        sys.exit(0)

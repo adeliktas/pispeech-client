@@ -33,6 +33,7 @@ password=${credentials#*:}
 [[ -n $user && -n $password ]] || die "$AUTH_FILE is not user:password"
 
 say "tests"
+python3 test_textospeech.py || die "the textospeech test failed, nothing was changed"
 # the test imports the TypeScript extension directly: it needs a node that strips types
 # (22.18+); a distribution node may be older than the one pi brings along
 NODE=""
