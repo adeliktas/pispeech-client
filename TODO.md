@@ -30,13 +30,14 @@ Uncommitted and unpushed work sits in both repos. The remote is the source of tr
 finishing here unblocks everything else.
 
 - [ ] Commit `restart.sh`, `docs/COORDINATOR.md`, `docs/FUTURE.md`, this file.
-- [ ] **Decide the history problem before any public push.** The old session transcripts
-      (`sessions/*.jsonl`, your own spoken words) are in the first commits of
-      `2026-11-17T23-21-58-029Z_voice.jsonl`. Deleting them now does not remove them from
-      history. Agreed approach: build a **fresh repo with one clean initial commit**, keep the
-      old one private. Needs your go-ahead.
-- [ ] The server repo has no remote at all: five commits exist only on this machine. Create
-      `pispeech-server` on GitHub and push, or say where it should live.
+- [x] **History question decided: leave it.** The repo is public and its early commits contain
+      two snapshots of an old session transcript (~40 KB of spoken sentences). Checked against
+      the voice API password, its user:password pair, the Telegram bot token and the chat id: no
+      credential appears in either blob. The owner wants those transcripts readable on GitHub, so
+      no history rewrite and no fresh repo. Do not 'fix' this again.
+- [ ] The server repo has no remote by the owner's choice: it stays local until the stack runs
+      well, then gets published. 53 commits live only on this machine - no backup off-box, which
+      is the risk to remember.
 
 ## 2. Security, before more exposure
 
