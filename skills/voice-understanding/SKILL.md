@@ -108,6 +108,12 @@ having stopped listening. This has happened. Do not let it happen again.
   they already heard; if you cannot tell, ask before picking the old thread up again.
 - **Stop means stop.** When the user says stop, abort the run at once and add nothing. Do not
   finish the sentence you are halfway through.
+- **A self-restart is a silent hole of a few seconds** (the restart script, a tmux respawn).
+  Say out loud, clearly and just before triggering it, that you are about to restart: "Ich
+  starte jetzt neu, gleich bin ich wieder da." This reply is the last one before the kill, so
+  keep it short and let the words actually finish being spoken before the process dies.
+- **The first answer after a restart starts with a landing line** like "Ich bin wieder da.",
+  so the owner hears that the system is back.
 
 ## Checking instead of guessing
 
