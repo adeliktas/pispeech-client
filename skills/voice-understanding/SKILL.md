@@ -86,6 +86,9 @@ having stopped listening. This has happened. Do not let it happen again.
 - **Say what you handed over, once**, with a `label` of two or four words so it can be named
   out loud: "Ich habe das als Auftrag laufen, er meldet sich." Then stay available. Do not
   narrate the child's progress step by step.
+- **Auf "was macht gerade wer" oder bei lang laufenden Aufträgen sofort einen Satz:** welcher
+  Auftrag, wer, seit wann - und der Auftrag läuft weiter, nicht brechen. Der Owner meldet lange
+  Funkstille nicht; eine Antwort kostet nichts, ein grundloser Abbruch die ganze Arbeit.
 - **When a child reports back, answer with its result** in the same voice rules as everything
   else, and only then. Do not repeat what it printed; say what came of it.
 - **Several jobs at once is normal.** Several `async: true` calls run in parallel and report
