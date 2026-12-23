@@ -5,7 +5,9 @@
 // bridge - an abort is Ctrl+C, a half-written line waits, answers stream sentence by
 // sentence, every run ends with a "final", and the voice prompt is read again before each run.
 // A [voice-zwischenschritt] line streams as its own step record, and a run that says nothing
-// for a full minute gets exactly one standing step - never a second one.
+// for a full minute gets a standing step every minute after that, in rotating words, until it
+// settles. Children that outlive the parent's turn get their own standing step from the
+// coordinator's watcher, which writes into the same agent-out.log.
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,14 +159,16 @@ check(JSON.stringify(steppedOut) === JSON.stringify([
   { text: "Overgeben." }, { step: "Es läuft, der Auftrag meldet sich." }, { text: "Danach kommt seine Antwort." },
 ]), `step lines became ${JSON.stringify(steppedOut)}`);
 
-// the silence-breaker: a run that sends no step line gets exactly one standing sentence
-// after a minute, never a second one; a step of the model's own suppresses it; a settled
-// run stays quiet. The minute is simulated, not slept: the clock jumps around the bridge's
-// own reads while its 100 ms timer does the sending.
+// the silence-breaker: a run that sends no step line gets a standing sentence after a
+// minute and another one a minute later - never word for word the same - until it settles;
+// a step of the model's own suppresses it entirely. The minutes are simulated, not slept:
+// the clock jumps ahead of the bridge's own reads while its 100 ms timer does the sending.
 const beat = records().length;
 const realNow = Date.now;
-const jump = async () => {
-  Date.now = () => realNow.call(Date) + 61_000;
+let shift = 0;
+const jump = async (minutes = 1) => {
+  shift += minutes * 61_000;
+  Date.now = () => realNow.call(Date) + shift;
   try { await tick(); } finally { Date.now = realNow; }
 };
 await handlers.agent_start({}, ctx);
@@ -172,8 +176,9 @@ await jump();
 check(JSON.stringify(records().slice(beat)) === JSON.stringify([{ step: "Es läuft noch, ich melde mich." }]),
   `the silence-breaker misfired: ${JSON.stringify(records().slice(beat))}`);
 await jump();
-check(records().slice(beat).filter((r) => r.step && r.step.startsWith("Es läuft noch")).length === 1,
-  "the silence-breaker repeated itself");
+const beats = records().slice(beat).filter((r) => r.step).map((r) => r.step);
+check(beats.length === 2 && beats[1] === "Ich bin noch dran.",
+  `two quiet minutes did not bring two beats in other words: ${JSON.stringify(beats)}`);
 await handlers.agent_settled({ aborted: false }, ctx);
 // a fresh run whose own step arrives early: the minute passes, the bridge adds nothing
 const suppressed = records().length;
@@ -189,7 +194,44 @@ check(records().slice(suppressed).filter((r) => r.step).length === 1,
 const settled = records().length;
 await handlers.agent_settled({ aborted: false }, ctx);
 await jump();
+await jump();
 check(!records().slice(settled).some((r) => r.step), "a settled run was still treated as working");
+
+// the child-heartbeat: the parent's turn has settled but its async children still run -
+// the bridge alone cannot see those and stays quiet, so the coordinator's watcher appends
+// one standing step per minute about the children, counts them in German words, stops when
+// all are done, and stays out of the way while the parent's own turn runs.
+const { watchChildren } = await import("./pi-extension/coordinator.ts");
+const childHandlers = {}, childEvents = {};
+watchChildren({ on: (n, f) => { childHandlers[n] = f; }, events: { on: (n, f) => { childEvents[n] = f; } } });
+await childHandlers.session_start({}, ctx);
+await childHandlers.agent_start({}, ctx);                       // the turn that spawns them
+childEvents["subagent:async-started"]({ id: "a", agent: "worker" });
+childEvents["subagent:async-started"]({ id: "b", agent: "scout" });
+childEvents["subagent:async-started"]({ id: "wf", mode: "workflow" }); // counted by its leaves, not twice
+await childHandlers.agent_settled({ aborted: false }, ctx);     // parent done, children work on
+const childBeat = records().length;
+await jump();
+check(JSON.stringify(records().slice(childBeat)) === JSON.stringify([{ step: "Zwei Aufträge arbeiten noch." }]),
+  `two running children were not heard: ${JSON.stringify(records().slice(childBeat))}`);
+childEvents["subagent:process-terminal"]({ runId: "b" });
+await jump();
+check(JSON.stringify(records().slice(childBeat)) === JSON.stringify(
+  [{ step: "Zwei Aufträge arbeiten noch." }, { step: "Ein Auftrag arbeitet noch." }]),
+  `a finished child was not subtracted: ${JSON.stringify(records().slice(childBeat))}`);
+await childHandlers.agent_start({}, ctx);                       // the parent works again: the bridge speaks
+childEvents["subagent:async-started"]({ id: "c", agent: "worker" });
+await jump();
+check(records().slice(childBeat).filter((r) => r.step).length === 2,
+  "the child watcher spoke although the parent's own turn ran");
+await childHandlers.agent_settled({ aborted: false }, ctx);
+childEvents["subagent:async-complete"]({ runId: "a" });
+childEvents["subagent:async-complete"]({ runId: "c" });
+await jump();
+await jump();
+check(records().slice(childBeat).filter((r) => r.step).length === 2,
+  "children that are all done were still reported as working");
+await childHandlers.session_shutdown({}, ctx);
 
 // the voice prompt is a section of the system prompt, read again for every run
 const event = { systemPromptOptions: { sections: {} }, systemPrompt: "base" };

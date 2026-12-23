@@ -19,7 +19,8 @@ import { join } from "node:path";
 
 const STATE = join(process.env.XDG_STATE_HOME || join(process.env.HOME || ".", ".local", "state"), "voice");
 const IN = join(STATE, "agent-in.log");
-const OUT = join(STATE, "agent-out.log");
+// exported so the coordinator's child-heartbeat appends to exactly this file, one spelling
+export const OUT = join(STATE, "agent-out.log");
 const ALIVE = join(STATE, "bridge.alive");
 const PROMPT = process.env.VOICE_PROMPT || "";
 const POLL_MS = 100; // the delay between a request arriving and pi having it
@@ -44,6 +45,10 @@ const fenced = (text: string) => {
 // answer rules never touch it and it is never counted as answer text. The tag has to sit on
 // the same line as its one short sentence - on a line alone it would be prose.
 const STEP_TAG = "[voice-zwischenschritt]";
+
+// The quiet minute after which a working session gets a standing line; exported so the
+// coordinator's child-heartbeat and the tests speak on exactly the same deadline.
+export const STEP_HEARTBEAT_MS = 60000;
 
 // One finished piece of the answer -> spoken prose, shown blocks and step notes, in order.
 const pieces = (chunk: string) =>
@@ -80,10 +85,16 @@ export default function (pi: any) {
   let lastStop = ""; // stopReason of the last assistant message: "error" means the run failed
   let timer: any;
   const delivered = new Set<number | string>(); // request ids already handed to pi
-  let runStartedAt = 0, runSawStep = false, runHeartbeatSent = false; // the silence-breaker below
-  const out = (record: any) => {
-    if (record.step) runSawStep = true; // the model spoke a step itself: the bridge stays out of it
-    appendFileSync(OUT, JSON.stringify(record) + "\n");
+  let runStartedAt = 0, runSawStep = false, runLastBeat = 0, runBeatIndex = 0; // the silence-breaker below
+  const out = (record: any) => appendFileSync(OUT, JSON.stringify(record) + "\n");
+
+  // pieces of the model's own answer: a step line it streamed itself suppresses the
+  // silence-breaker for the rest of the run - the model is already saying how far it is
+  const say = (chunk: string) => {
+    for (const piece of pieces(chunk)) {
+      if ((piece as any).step) runSawStep = true;
+      out(piece);
+    }
   };
 
   // Insertion order, so dropping from the front forgets the oldest ids first.
@@ -147,12 +158,16 @@ export default function (pi: any) {
   };
 
   // The silence-breaker: the owner's complaint is the long quiet minute of a running job, so
-  // a run that has not sent one step line by this deadline gets exactly one standing sentence
-  // from the bridge - once, never repeating; SKILL rules keep the model's own steps rare.
-  // shortcut: it watches the parent's own run only. Once the run settles and a background
-  // child keeps working, the bridge cannot see that job and stays quiet by design.
-  const STEP_HEARTBEAT_MS = 60000;
-  const STEP_HEARTBEAT_TEXT = "Es läuft noch, ich melde mich.";
+  // while a run is active and has sent no step line of its own, the bridge adds one standing
+  // sentence every STEP_HEARTBEAT_MS. It rotates the texts so the same words are never said
+  // twice in a row, and falls silent the moment the run settles. The timer that checks this
+  // runs regardless of the model loop, which is the point: a blocked turn still speaks.
+  // A background child that outlives the parent's turn is covered by coordinator.ts.
+  const STEP_HEARTBEAT_TEXTS = [
+    "Es läuft noch, ich melde mich.",
+    "Ich bin noch dran.",
+    "Noch etwas Geduld, es arbeitet.",
+  ];
 
   let alive = 0;
   const drain = () => {
@@ -164,9 +179,9 @@ export default function (pi: any) {
         // the state dir vanished: agent-pull sees pi as gone, which is the truth
       }
     }
-    if (runStartedAt && !runSawStep && !runHeartbeatSent && Date.now() - runStartedAt >= STEP_HEARTBEAT_MS) {
-      runHeartbeatSent = true;
-      out({ step: STEP_HEARTBEAT_TEXT });
+    if (runStartedAt && !runSawStep && Date.now() - runLastBeat >= STEP_HEARTBEAT_MS) {
+      runLastBeat = Date.now();
+      out({ step: STEP_HEARTBEAT_TEXTS[runBeatIndex++ % STEP_HEARTBEAT_TEXTS.length] });
     }
     if (!existsSync(IN)) return;
     const size = statSync(IN).size;
@@ -261,12 +276,13 @@ export default function (pi: any) {
     return { systemPrompt: `${event.systemPrompt}\n\n<voice>\n${voice}\n</voice>` };
   });
 
-  // a run began: the silence-breaker starts fresh, at most one standing line per run
+  // a run began: the silence-breaker starts fresh, first line after one quiet minute
   pi.on("agent_start", async (_event: any, c: any) => {
     ctx = c;
     runStartedAt = Date.now();
+    runLastBeat = runStartedAt;
+    runBeatIndex = 0;
     runSawStep = false;
-    runHeartbeatSent = false;
   });
 
   pi.on("message_start", async (event: any, c: any) => {
@@ -289,7 +305,7 @@ export default function (pi: any) {
     if (cut < streamed.length) return; // no complete sentence yet
     const fresh = text.slice(streamed.length, cut + 1);
     streamed = text.slice(0, cut + 1);
-    for (const piece of pieces(fresh)) out(piece);
+    say(fresh);
   });
 
   pi.on("message_end", async (event: any, c: any) => {
@@ -301,7 +317,7 @@ export default function (pi: any) {
     // computed against a different string and repeat or drop text
     const rest = textOf(message).slice(streamed.length);
     streamed = "";
-    for (const piece of pieces(rest)) out(piece);
+    say(rest);
   });
 
   // What it is doing while it says nothing: shown on the page as "working: bash", never spoken.

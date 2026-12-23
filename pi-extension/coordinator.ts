@@ -14,10 +14,11 @@
 // is far worse than one without subagents, and pi-subagents itself refuses to load when its
 // installed version and the version pi already has in memory differ.
 
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { OUT, STEP_HEARTBEAT_MS } from "./voice-bridge.ts";
 
 /**
  * Where the subagent extension lives, in the order tried.
@@ -67,8 +68,79 @@ export async function loadSubagentExtension(pi: any, base?: string) {
     }
 }
 
+// The child-heartbeat. The owner's other silent minute: the manager's own turn has settled
+// but the async children it handed work to are still running, and the bridge - which only
+// sees the parent's run - stays quiet. The coordinator is the one that loads pi-subagents, so
+// it watches the lifecycle events that package announces on pi's shared event bus (its own
+// status views count children from the same events) and appends one standing step per minute
+// while children run and no parent turn does.
+//
+// Writing into the bridge's agent-out.log needs no coordination: the bridge appends every
+// record with its own appendFileSync (O_APPEND, one line, closed again - it never holds the
+// file open), both extensions run in the same pi process, so writes serialize by themselves.
+// shortcut: a child killed before it can announce completion keeps counting as running until
+// the session restarts - the same limit pi-subagents' own status views accept.
+const CHILD_STARTED = "subagent:async-started";
+const CHILD_DONE = "subagent:async-complete";
+const CHILD_TERMINAL = "subagent:process-terminal";
+const COUNT_WORDS = ["Ein", "Zwei", "Drei", "Vier", "Fünf", "Sechs", "Sieben", "Acht", "Neun", "Zehn"];
+
+const childSentence = (n: number) =>
+    n === 1 ? "Ein Auftrag arbeitet noch." : `${COUNT_WORDS[n - 1] ?? "Mehrere"} Aufträge arbeiten noch.`;
+
+/**
+ * Track running async children and beat for them. Exported so a test can drive it with a
+ * fake pi; every piece of it must survive a session where pi-subagents never loaded (no
+ * events then, so the watcher simply never has anything to say).
+ */
+export function watchChildren(pi: any) {
+    const running = new Set<string>();
+    let parentRuns = false, lastBeat = Date.now(), timer: any;
+
+    const beat = () => {
+        if (parentRuns || !running.size || Date.now() - lastBeat < STEP_HEARTBEAT_MS) return;
+        lastBeat = Date.now();
+        try {
+            appendFileSync(OUT, JSON.stringify({ step: childSentence(running.size) }) + "\n");
+        } catch {
+            // the state dir vanished: the owner hears nothing, exactly as with a dead bridge
+        }
+    };
+
+    const finished = (data: any) => {
+        const id = typeof data?.runId === "string" ? data.runId : data?.id;
+        if (typeof id === "string") running.delete(id);
+    };
+
+    // optional chaining because a session whose pi api or subagent package is missing must
+    // still start; a watcher with nothing to listen to is a watcher that stays quiet
+    pi.events?.on?.(CHILD_STARTED, (data: any) => {
+        // a workflow counts by its leaves, which announce themselves; the coordinator
+        // record would double it (same rule pi-subagents' own views apply)
+        if (typeof data?.id !== "string" || data.mode === "workflow") return;
+        if (!running.size) lastBeat = Date.now(); // the spawn was just announced: the minute starts here
+        running.add(data.id);
+    });
+    pi.events?.on?.(CHILD_DONE, finished);
+    pi.events?.on?.(CHILD_TERMINAL, finished);
+
+    pi.on("agent_start", async () => { parentRuns = true; });
+    // the turn ended but children may still work: their minute starts here
+    pi.on("agent_settled", async () => { parentRuns = false; lastBeat = Date.now(); });
+    pi.on("session_start", async () => {
+        running.clear(); // a reload is a fresh world; children from before are not tracked
+        parentRuns = false;
+        lastBeat = Date.now();
+        clearInterval(timer);
+        timer = setInterval(beat, 100); // the same 100 ms pulse the bridge uses; the check is one comparison
+        timer.unref?.();
+    });
+    pi.on("session_shutdown", async () => clearInterval(timer));
+}
+
 export default async function registerCoordinator(pi: any) {
     const status = await loadSubagentExtension(pi);
+    watchChildren(pi);
     // The pane is the only place this is visible: the voice agent itself does not announce
     // that it lost a tool, and the bridge is not up yet when an extension is registered.
     process.stderr.write(`[coordinator] ${status}\n`);
