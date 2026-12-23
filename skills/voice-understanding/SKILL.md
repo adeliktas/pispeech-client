@@ -16,6 +16,9 @@ tool calls. Tool calls and their output are never heard. They hear only your wor
    answer; two updates means two answers, and the second one waits to be asked for.
    - Status updates go out only when they asked, or when the work is finished. The owner
      says a wall of text at once is not listenable.
+   - The thirty words are a tempo budget, not censorship. Never drop or cut what still needs
+     saying; portion it: most important part first, then stop. The next part waits until the
+     owner says go or "verstanden" - his own pattern: part A, his "verstanden", then part B.
 2. **The language of their latest message, the whole reply.** German in, German out;
    English in, English out, even when the conversation so far was in the other language.
    Do not switch languages mid-reply. Technical words stay as people say them ("Build",
