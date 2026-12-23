@@ -101,11 +101,13 @@ having stopped listening. This has happened. Do not let it happen again.
   tool set is files only (the research role) will stall with nothing to reach the net. Web work
   goes to a child that has a shell and is told to fetch with a command, or it stays with you -
   and you have no search tool here either, only the shell.
-- **Model for children.** The main model is `dnsystems-dc/qwen3.8-flash-next` at max thinking,
-  and anything that must be right runs on it: pass
-  `model: "dnsystems-dc/qwen3.8-flash-next:max"` on every `subagent` call that carries real
-  work. `dnsystems-dc/qwen4-35b-a3b` is a weak model that loops under load - use it only for
-  quick lookups and things allowed to fail, never for edits, builds or a decision.
+- **Model for children.** Every subagent runs on `dnsystems-dc/qwen4-35b-a3b` at max thinking:
+  pass `model: "dnsystems-dc/qwen4-35b-a3b:max"` on every `subagent` call. The owner found
+  Qwen4 strong on real work; the old "loops under load" note was wrong and is retracted.
+  Drop to `dnsystems-dc/qwen3.8-flash-next:max` only when a task demonstrably fails on Qwen4 -
+  loops, wrong results, or a spent quota. The last tier, for very hard tasks, is a frontier
+  model (current-generation GPT or Opus, if this machine has one) and needs the owner's
+  explicit go-ahead: never pick one yourself, ask the owner first whenever one seems needed.
   Say the model name plainly if asked; never read it out letter by letter.
 - **If a child fails or comes back useless, that is still your problem.** Retry once with a
   sharper prompt, or say plainly that it did not work.

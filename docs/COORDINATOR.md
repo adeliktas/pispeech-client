@@ -139,10 +139,13 @@ Settled by the owner:
 3. **You come first.** A running subagent never delays a new request.
 4. **Barge-in waits for real words.** The voice may overlap you by a few words, then stops once
    it is clear the speech is yours; it does not cut on a single sound or on its own echo.
-5. **One good model for everything that matters.** `dnsystems-dc/qwen3.8-flash-next` at max
-   thinking is the voice agent's model and the model of any subagent whose result is trusted.
-   `dnsystems-dc/qwen4-35b-a3b` loops and drifts under load, so it is only for quick lookups
-   and throwaway research that is allowed to fail. This is set in `client.env` and `tmux.sh`.
+5. **Qwen4 is the standard for children.** Every subagent runs on `dnsystems-dc/qwen4-35b-a3b`
+   at max thinking; the owner tested it and it held up. `dnsystems-dc/qwen3.8-flash-next` at
+   max thinking is the fallback for a task that demonstrably fails on Qwen4 (loops, wrong
+   results, spent quota). A frontier model (current-generation GPT or Opus) is the last tier
+   for very hard tasks, only on the owner's explicit approval - ask, never pick. The child
+   model is passed per spawn via the `subagent` `model` parameter; `client.env` and `tmux.sh`
+   pin only the voice agent's own model, which stays `dnsystems-dc/qwen3.8-flash-next`.
 
 Still open:
 
