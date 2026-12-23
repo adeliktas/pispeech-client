@@ -46,9 +46,16 @@ const fenced = (text: string) => {
 // the same line as its one short sentence - on a line alone it would be prose.
 const STEP_TAG = "[voice-zwischenschritt]";
 
-// The quiet minute after which a working session gets a standing line; exported so the
+// The quiet half minute after which a working session gets a standing line; exported so the
 // coordinator's child-heartbeat and the tests speak on exactly the same deadline.
-export const STEP_HEARTBEAT_MS = 60000;
+export const STEP_HEARTBEAT_MS = 30000;
+
+// What the running children are working on, as short speakable phrases by run id. The
+// coordinator fills it from the subagent events (it is the one that sees them); the bridge's
+// parent-heartbeat reads it to say WHAT is being built while the child-heartbeat says HOW
+// MANY. The event bus carries the task text redacted, so these phrases are the launch label
+// or the agent name - never an invented summary.
+export const childTopics = new Map<string, string>();
 
 // One finished piece of the answer -> spoken prose, shown blocks and step notes, in order.
 const pieces = (chunk: string) =>
@@ -89,7 +96,9 @@ export default function (pi: any) {
   const out = (record: any) => appendFileSync(OUT, JSON.stringify(record) + "\n");
 
   // pieces of the model's own answer: a step line it streamed itself suppresses the
-  // silence-breaker for the rest of the run - the model is already saying how far it is
+  // silence-breaker for the rest of the run - the model is already saying how far it is.
+  // This is the ONLY place runSawStep is set: the bridge's own beats and the coordinator's
+  // child beats go out() directly, so they never suppress the parent beat.
   const say = (chunk: string) => {
     for (const piece of pieces(chunk)) {
       if ((piece as any).step) runSawStep = true;
@@ -159,14 +168,23 @@ export default function (pi: any) {
 
   // The silence-breaker: the owner's complaint is the long quiet minute of a running job, so
   // while a run is active and has sent no step line of its own, the bridge adds one standing
-  // sentence every STEP_HEARTBEAT_MS. It rotates the texts so the same words are never said
-  // twice in a row, and falls silent the moment the run settles. The timer that checks this
-  // runs regardless of the model loop, which is the point: a blocked turn still speaks.
-  // A background child that outlives the parent's turn is covered by coordinator.ts.
+  // sentence every STEP_HEARTBEAT_MS and falls silent the moment the run settles. The timer
+  // that checks this runs regardless of the model loop, which is the point: a blocked turn
+  // still speaks. A background child that outlives the parent's turn is covered by
+  // coordinator.ts - its count-beat is independent of this one and never suppresses it.
+  // Four texts each so the half-minute rhythm repeats no words within two minutes; while a
+  // child works, the beat names its task instead of staying an empty "es läuft noch".
   const STEP_HEARTBEAT_TEXTS = [
     "Es läuft noch, ich melde mich.",
     "Ich bin noch dran.",
     "Noch etwas Geduld, es arbeitet.",
+    "Ich bleibe dran, es dauert noch.",
+  ];
+  const STEP_HEARTBEAT_TASK_TEXTS = [
+    (x: string) => `Ich baue weiter an ${x}.`,
+    (x: string) => `${x} arbeitet noch.`,
+    (x: string) => `Noch etwas Geduld, es geht um ${x}.`,
+    (x: string) => `Der Auftrag ${x} läuft weiter.`,
   ];
 
   let alive = 0;
@@ -181,7 +199,9 @@ export default function (pi: any) {
     }
     if (runStartedAt && !runSawStep && Date.now() - runLastBeat >= STEP_HEARTBEAT_MS) {
       runLastBeat = Date.now();
-      out({ step: STEP_HEARTBEAT_TEXTS[runBeatIndex++ % STEP_HEARTBEAT_TEXTS.length] });
+      const index = runBeatIndex++ % STEP_HEARTBEAT_TEXTS.length;
+      const topic = childTopics.values().next().value; // the first child still working names it
+      out({ step: topic ? STEP_HEARTBEAT_TASK_TEXTS[index](topic) : STEP_HEARTBEAT_TEXTS[index] });
     }
     if (!existsSync(IN)) return;
     const size = statSync(IN).size;

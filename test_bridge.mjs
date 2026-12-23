@@ -5,9 +5,10 @@
 // bridge - an abort is Ctrl+C, a half-written line waits, answers stream sentence by
 // sentence, every run ends with a "final", and the voice prompt is read again before each run.
 // A [voice-zwischenschritt] line streams as its own step record, and a run that says nothing
-// for a full minute gets a standing step every minute after that, in rotating words, until it
-// settles. Children that outlive the parent's turn get their own standing step from the
-// coordinator's watcher, which writes into the same agent-out.log.
+// for a half minute gets a standing step every half minute after that, in rotating words,
+// until it settles - naming the running child's task once the coordinator has announced one.
+// Children that outlive the parent's turn get their own standing step from the coordinator's
+// watcher, which writes into the same agent-out.log and never blocks the parent's beat.
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ const IN = join(STATE, "agent-in.log");
 const OUT = join(STATE, "agent-out.log");
 writeFileSync(IN, JSON.stringify({ id: 0, text: "old, before pi started" }) + "\n");
 
-const { default: bridge } = await import("./pi-extension/voice-bridge.ts");
+const { default: bridge, childTopics } = await import("./pi-extension/voice-bridge.ts");
 const handlers = {}, sent = [], levels = [];
 let aborts = 0, thinkingLevel = "off";
 const pi = {
@@ -160,9 +161,10 @@ check(JSON.stringify(steppedOut) === JSON.stringify([
 ]), `step lines became ${JSON.stringify(steppedOut)}`);
 
 // the silence-breaker: a run that sends no step line gets a standing sentence after a
-// minute and another one a minute later - never word for word the same - until it settles;
-// a step of the model's own suppresses it entirely. The minutes are simulated, not slept:
-// the clock jumps ahead of the bridge's own reads while its 100 ms timer does the sending.
+// half minute and another one a half minute later - never word for word the same - until it
+// settles; a step of the model's own suppresses it entirely (only a real model step may).
+// The half minutes are simulated, not slept: the clock jumps ahead of the bridge's own reads
+// while its 100 ms timer does the sending.
 const beat = records().length;
 const realNow = Date.now;
 let shift = 0;
@@ -232,6 +234,34 @@ await jump();
 check(records().slice(childBeat).filter((r) => r.step).length === 2,
   "children that are all done were still reported as working");
 await childHandlers.session_shutdown({}, ctx);
+
+// the beats are independent: a child beat never blocks the parent's next beat, and while the
+// parent's own turn runs the parent beat names what the child is building (the launch label
+// from the subagent event - the task text itself is redacted on the bus). Here agent_start
+// reaches bridge and watcher together, exactly as the real pi event bus delivers it.
+const indep = {}, indepEvents = {};
+watchChildren({ on: (n, f) => { indep[n] = f; }, events: { on: (n, f) => { indepEvents[n] = f; } } });
+await indep.session_start({}, ctx);
+indepEvents["subagent:async-started"]({ id: "p", agent: "worker", description: "Bridge Heartbeat" });
+await indep.agent_settled({ aborted: false }, ctx);        // the parent is done, the child works on
+const pair = records().length;
+await jump();
+check(JSON.stringify(records().slice(pair)) === JSON.stringify([{ step: "Ein Auftrag arbeitet noch." }]),
+  `the lone child stayed quiet: ${JSON.stringify(records().slice(pair))}`);
+await handlers.agent_start({}, ctx);                      // a new parent turn, the child still running
+await indep.agent_start({}, ctx);
+await jump();
+check(JSON.stringify(records().slice(pair)) === JSON.stringify([
+  { step: "Ein Auftrag arbeitet noch." },                 // the child's count beat came first...
+  { step: "Ich baue weiter an Bridge Heartbeat." },       // ...and did not block the parent's
+]), `a child beat blocked or changed the parent's beat: ${JSON.stringify(records().slice(pair))}`);
+await handlers.agent_settled({ aborted: false }, ctx);
+await indep.agent_settled({ aborted: false }, ctx);
+indepEvents["subagent:async-complete"]({ runId: "p" });
+check(childTopics.size === 0, "the topic of a finished child was not dropped");
+await jump();
+check(records().slice(pair).filter((r) => r.step).length === 2, "a finished child was still reported as working");
+await indep.session_shutdown({}, ctx);
 
 // the voice prompt is a section of the system prompt, read again for every run
 const event = { systemPromptOptions: { sections: {} }, systemPrompt: "base" };

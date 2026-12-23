@@ -18,7 +18,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { OUT, STEP_HEARTBEAT_MS } from "./voice-bridge.ts";
+import { OUT, STEP_HEARTBEAT_MS, childTopics } from "./voice-bridge.ts";
 
 /**
  * Where the subagent extension lives, in the order tried.
@@ -72,7 +72,7 @@ export async function loadSubagentExtension(pi: any, base?: string) {
 // but the async children it handed work to are still running, and the bridge - which only
 // sees the parent's run - stays quiet. The coordinator is the one that loads pi-subagents, so
 // it watches the lifecycle events that package announces on pi's shared event bus (its own
-// status views count children from the same events) and appends one standing step per minute
+// status views count children from the same events) and appends one standing step per beat
 // while children run and no parent turn does.
 //
 // Writing into the bridge's agent-out.log needs no coordination: the bridge appends every
@@ -88,10 +88,21 @@ const COUNT_WORDS = ["Ein", "Zwei", "Drei", "Vier", "Fünf", "Sechs", "Sieben", 
 const childSentence = (n: number) =>
     n === 1 ? "Ein Auftrag arbeitet noch." : `${COUNT_WORDS[n - 1] ?? "Mehrere"} Aufträge arbeiten noch.`;
 
+// What the parent heartbeat says the child is doing, from the event alone. The task text is
+// redacted on the bus, so this is the launch label (description) or the agent name; speech
+// cannot say symbols, so only letters, digits and hyphens survive, at most twelve words.
+const topicOf = (data: any) => {
+    const described = String(data?.description || "");
+    const text = described && !described.startsWith("[") ? described : String(data?.agent || "");
+    return text.replace(/[^0-9A-Za-zÄÖÜäöüß \-]/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 12).join(" ");
+};
+
 /**
  * Track running async children and beat for them. Exported so a test can drive it with a
  * fake pi; every piece of it must survive a session where pi-subagents never loaded (no
- * events then, so the watcher simply never has anything to say).
+ * events then, so the watcher simply never has anything to say). The beat only ever appends
+ * to agent-out.log - it never touches the bridge's runSawStep, so a child beat can never
+ * block the parent's own silence-breaker.
  */
 export function watchChildren(pi: any) {
     const running = new Set<string>();
@@ -109,7 +120,9 @@ export function watchChildren(pi: any) {
 
     const finished = (data: any) => {
         const id = typeof data?.runId === "string" ? data.runId : data?.id;
-        if (typeof id === "string") running.delete(id);
+        if (typeof id !== "string") return;
+        running.delete(id);
+        childTopics.delete(id);
     };
 
     // optional chaining because a session whose pi api or subagent package is missing must
@@ -118,17 +131,20 @@ export function watchChildren(pi: any) {
         // a workflow counts by its leaves, which announce themselves; the coordinator
         // record would double it (same rule pi-subagents' own views apply)
         if (typeof data?.id !== "string" || data.mode === "workflow") return;
-        if (!running.size) lastBeat = Date.now(); // the spawn was just announced: the minute starts here
+        if (!running.size) lastBeat = Date.now(); // the spawn was just announced: the deadline starts here
         running.add(data.id);
+        const topic = topicOf(data);
+        if (topic) childTopics.set(data.id, topic); // so the parent's beat can name the job
     });
     pi.events?.on?.(CHILD_DONE, finished);
     pi.events?.on?.(CHILD_TERMINAL, finished);
 
     pi.on("agent_start", async () => { parentRuns = true; });
-    // the turn ended but children may still work: their minute starts here
+    // the turn ended but children may still work: their deadline starts here
     pi.on("agent_settled", async () => { parentRuns = false; lastBeat = Date.now(); });
     pi.on("session_start", async () => {
         running.clear(); // a reload is a fresh world; children from before are not tracked
+        childTopics.clear();
         parentRuns = false;
         lastBeat = Date.now();
         clearInterval(timer);
