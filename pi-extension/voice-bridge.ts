@@ -5,6 +5,7 @@
 //                        {"capabilities": true} - "the api forgot your list, send it again"
 //   state/agent-out.log  what this session says: {"text"} per finished sentence (spoken),
 //                        {"screen"} per fenced code block (shown, never spoken),
+//                        {"step"} per between-note (spoken, never answer content),
 //                        {"activity"} per tool started, {"ack": id} once a request is in,
 //                        {"final": true, ...} per run, {"models": [...]} what it can answer
 //                        with and {"state": {...}} what it is running on right now
@@ -38,12 +39,32 @@ const fenced = (text: string) => {
   return { masked, limit: open < 0 ? text.length : open };
 };
 
-// One finished piece of the answer -> spoken prose and shown blocks, in order.
+// A line of its own that starts with the step tag is a between-note the model wants heard
+// while work runs: it goes out as {"step"}, so the page speaks it like a sentence but the
+// answer rules never touch it and it is never counted as answer text. The tag has to sit on
+// the same line as its one short sentence - on a line alone it would be prose.
+const STEP_TAG = "[voice-zwischenschritt]";
+
+// One finished piece of the answer -> spoken prose, shown blocks and step notes, in order.
 const pieces = (chunk: string) =>
   chunk.split("```").flatMap((part, i) => {
     if (i % 2 === 1) return part.trim() ? [{ screen: part.replace(/^[\w+-]*\n/, "").trimEnd() }] : [];
-    const prose = part.replace(/\s+/g, " ").trim();
-    return prose ? [{ text: prose }] : [];
+    const records: object[] = [];
+    let prose: string[] = [];
+    const flush = () => {
+      const text = prose.join("\n").replace(/\s+/g, " ").trim();
+      if (text) records.push({ text });
+      prose = [];
+    };
+    for (const line of part.split("\n")) {
+      const said = line.trim();
+      if (!said.startsWith(STEP_TAG)) { prose.push(line); continue; }
+      flush();
+      const note = said.slice(STEP_TAG.length).replace(/\s+/g, " ").trim();
+      if (note) records.push({ step: note });
+    }
+    flush();
+    return records;
   });
 
 const textOf = (message: any) =>
@@ -59,7 +80,11 @@ export default function (pi: any) {
   let lastStop = ""; // stopReason of the last assistant message: "error" means the run failed
   let timer: any;
   const delivered = new Set<number | string>(); // request ids already handed to pi
-  const out = (record: object) => appendFileSync(OUT, JSON.stringify(record) + "\n");
+  let runStartedAt = 0, runSawStep = false, runHeartbeatSent = false; // the silence-breaker below
+  const out = (record: any) => {
+    if (record.step) runSawStep = true; // the model spoke a step itself: the bridge stays out of it
+    appendFileSync(OUT, JSON.stringify(record) + "\n");
+  };
 
   // Insertion order, so dropping from the front forgets the oldest ids first.
   const remember = (id: number | string) => {
@@ -121,6 +146,14 @@ export default function (pi: any) {
     status();
   };
 
+  // The silence-breaker: the owner's complaint is the long quiet minute of a running job, so
+  // a run that has not sent one step line by this deadline gets exactly one standing sentence
+  // from the bridge - once, never repeating; SKILL rules keep the model's own steps rare.
+  // shortcut: it watches the parent's own run only. Once the run settles and a background
+  // child keeps working, the bridge cannot see that job and stays quiet by design.
+  const STEP_HEARTBEAT_MS = 60000;
+  const STEP_HEARTBEAT_TEXT = "Es läuft noch, ich melde mich.";
+
   let alive = 0;
   const drain = () => {
     if (Date.now() - alive >= ALIVE_MS) {
@@ -130,6 +163,10 @@ export default function (pi: any) {
       } catch {
         // the state dir vanished: agent-pull sees pi as gone, which is the truth
       }
+    }
+    if (runStartedAt && !runSawStep && !runHeartbeatSent && Date.now() - runStartedAt >= STEP_HEARTBEAT_MS) {
+      runHeartbeatSent = true;
+      out({ step: STEP_HEARTBEAT_TEXT });
     }
     if (!existsSync(IN)) return;
     const size = statSync(IN).size;
@@ -224,6 +261,14 @@ export default function (pi: any) {
     return { systemPrompt: `${event.systemPrompt}\n\n<voice>\n${voice}\n</voice>` };
   });
 
+  // a run began: the silence-breaker starts fresh, at most one standing line per run
+  pi.on("agent_start", async (_event: any, c: any) => {
+    ctx = c;
+    runStartedAt = Date.now();
+    runSawStep = false;
+    runHeartbeatSent = false;
+  });
+
   pi.on("message_start", async (event: any, c: any) => {
     ctx = c;
     if (event.message?.role === "assistant") streamed = "";
@@ -269,6 +314,7 @@ export default function (pi: any) {
   // the next request. Aborted runs end here too (pi skips agent_before_settle for them).
   pi.on("agent_settled", async (event: any, c: any) => {
     ctx = c;
+    runStartedAt = 0; // the run is over: a quiet session after it is not a job running
     out({ final: true, aborted: !!event.aborted, error: lastStop === "error" });
     lastStop = "";
   });

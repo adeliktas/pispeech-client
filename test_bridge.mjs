@@ -4,6 +4,8 @@
 // including one pi cannot carry out, which is answered out loud instead of killing the
 // bridge - an abort is Ctrl+C, a half-written line waits, answers stream sentence by
 // sentence, every run ends with a "final", and the voice prompt is read again before each run.
+// A [voice-zwischenschritt] line streams as its own step record, and a run that says nothing
+// for a full minute gets exactly one standing step - never a second one.
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,6 +145,51 @@ const quiet = records().length;
 await handlers.tool_execution_start({ toolName: "bash", toolCallId: "1" }, ctx);
 await handlers.tool_execution_start({ toolName: "read", toolCallId: "2", parentToolCallId: "1" }, ctx);
 check(JSON.stringify(records().slice(quiet)) === JSON.stringify([{ activity: "bash" }]), "activity lines wrong");
+
+// the step tag: a line of its own becomes a step record - heard on the page, never answer
+// content - and the prose around it keeps flowing in order
+const stepped = records().length;
+await handlers.message_start(msg(""), ctx);
+await handlers.message_update(msg("Overgeben.\n[voice-zwischenschritt] Es läuft, der Auftrag meldet sich.\nDanach kommt"), ctx);
+await handlers.message_end(msg("Overgeben.\n[voice-zwischenschritt] Es läuft, der Auftrag meldet sich.\nDanach kommt seine Antwort."), ctx);
+const steppedOut = records().slice(stepped);
+check(JSON.stringify(steppedOut) === JSON.stringify([
+  { text: "Overgeben." }, { step: "Es läuft, der Auftrag meldet sich." }, { text: "Danach kommt seine Antwort." },
+]), `step lines became ${JSON.stringify(steppedOut)}`);
+
+// the silence-breaker: a run that sends no step line gets exactly one standing sentence
+// after a minute, never a second one; a step of the model's own suppresses it; a settled
+// run stays quiet. The minute is simulated, not slept: the clock jumps around the bridge's
+// own reads while its 100 ms timer does the sending.
+const beat = records().length;
+const realNow = Date.now;
+const jump = async () => {
+  Date.now = () => realNow.call(Date) + 61_000;
+  try { await tick(); } finally { Date.now = realNow; }
+};
+await handlers.agent_start({}, ctx);
+await jump();
+check(JSON.stringify(records().slice(beat)) === JSON.stringify([{ step: "Es läuft noch, ich melde mich." }]),
+  `the silence-breaker misfired: ${JSON.stringify(records().slice(beat))}`);
+await jump();
+check(records().slice(beat).filter((r) => r.step && r.step.startsWith("Es läuft noch")).length === 1,
+  "the silence-breaker repeated itself");
+await handlers.agent_settled({ aborted: false }, ctx);
+// a fresh run whose own step arrives early: the minute passes, the bridge adds nothing
+const suppressed = records().length;
+await handlers.agent_start({}, ctx);
+await handlers.message_start(msg(""), ctx);
+await handlers.message_update(msg("[voice-zwischenschritt] Der Prüfer meldet sich."), ctx);
+await handlers.message_end(msg("[voice-zwischenschritt] Der Prüfer meldet sich."), ctx);
+check(JSON.stringify(records().slice(suppressed)) === JSON.stringify([{ step: "Der Prüfer meldet sich." }]),
+  `an early step did not stream: ${JSON.stringify(records().slice(suppressed))}`);
+await jump();
+check(records().slice(suppressed).filter((r) => r.step).length === 1,
+  "the silence-breaker fired although a step came");
+const settled = records().length;
+await handlers.agent_settled({ aborted: false }, ctx);
+await jump();
+check(!records().slice(settled).some((r) => r.step), "a settled run was still treated as working");
 
 // the voice prompt is a section of the system prompt, read again for every run
 const event = { systemPromptOptions: { sections: {} }, systemPrompt: "base" };
