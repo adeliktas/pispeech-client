@@ -241,3 +241,27 @@ incident, so this is a standing rule rather than an open problem.
   Since the rms-only floor of 2026-12-23 this is sharper: the quietest real clip measured sits at
   rms 0,024, only a fifth above the floor, so any further quiet or far speech under rms 0,02 is
   lost and the floor should go relative/adaptive once enough measurement points exist.
+
+## 11. Zwischenmeldungen, damit lange Phasen nicht still sind (owner-raised, not built)
+
+The owner gives an order, sees the agent working, and then hears nothing for a long time: he
+cannot tell whether anything is happening. He wants auditable in-between steps, not chatter.
+
+- [ ] **Why the existing activity signal does not reach him.** The bridge already sends an
+      `activity` record for every tool it starts (`pi-extension/voice-bridge.ts` near the
+      `event.parentToolCallId` filter, line 265), and the server forwards it as something shown
+      and never spoken (`serve.py` around line 975). Establish with evidence whether it reaches
+      the page at all, whether the page shows it, and for how long it stays. That is the cheap
+      half and it may already be only a display gap.
+- [ ] **Speak a start, not a play-by-play.** One short sentence when a job begins, one when it
+      returns, and nothing between - the owner's words were "in-between steps", but every tool
+      spoken aloud would be worse than silence. Decide the threshold: jobs longer than N seconds
+      get a start notice; short ones stay silent.
+- [ ] **Long jobs get a heartbeat.** A running job that has not reported in M minutes says so
+      itself ("still running, no report yet"), because that is exactly the silence he distrusts.
+      One line, not a progress percentage.
+- [ ] **Failure is never silent.** An aborted or timed-out job must be reported the moment it is
+      known, before the next question, not when the topic comes back up.
+- [ ] **Where the notice comes from:** the child reports, not the coordinator guessing. The
+      coordinator must stay lean, so the heartbeat belongs in the child's own reporting, and the
+      coordinator only relays.
