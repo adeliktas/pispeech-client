@@ -42,4 +42,37 @@ case $dead in
     1) say "FAILED: session $SESSION is up but its pane is dead - look: tmux attach -t $SESSION" ;;
     *) say "FAILED: no session $SESSION (tmux.sh returned $rc) - start it by hand: $D/tmux.sh" ;;
 esac
+
+# Arrival trigger. The landing line lives in the FIRST answer (SKILL.md), but after a clean
+# restart no first answer exists until someone talks to the session - the owner heard nothing
+# arrive. So exactly one line goes into the bridge's IN log: drain() forwards {"text"} to
+# pi.sendUserMessage (voice-bridge.ts), the same path the owner's speech takes, so this line
+# really starts a turn. Marked [system] so the transcript never keeps it as an owner command.
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/voice
+IN_LOG="$STATE_DIR/agent-in.log"
+ALIVE="$STATE_DIR/bridge.alive"
+if [[ $dead == 0 ]]; then
+    # The bridge touches bridge.alive (Date.now ms) every second once its session runs. The old
+    # bridge's file stays on disk, so only a timestamp NEWER than this one means the fresh pi is
+    # up and ready for input. One attempt, at most 90 s, then it stays quiet - no retry spam.
+    was=$(tr -dc 0-9 <"$ALIVE" 2>/dev/null)
+    deadline=$(( $(date +%s) + 90 ))
+    ready=0
+    while [[ $(date +%s) -lt $deadline ]]; do
+        now_ms=$(tr -dc 0-9 <"$ALIVE" 2>/dev/null)
+        [[ -n $now_ms && $now_ms -gt ${was:-0} ]] && { ready=1; break; }
+        sleep 0.5
+    done
+    if [[ $ready == 1 ]]; then
+        printf '%s\n' '{"text":"[system] Neustart durchgeführt — Begrüßung mit Landungszeile sprechen, z.B. \"Ich bin wieder da.\""}' >>"$IN_LOG"
+        say "landing trigger injected into $IN_LOG"
+    else
+        # The injection failed, so the line is said the direct way instead. Two notices cannot
+        # compete: a session whose bridge never came up within 90 s will not answer by itself.
+        say "no landing trigger: bridge not alive within 90s - saying the line by hand"
+        "$D/bin/textospeech" "Ich bin wieder da." >>"$LOG" 2>&1
+        frc=$?
+        [[ $frc == 0 ]] || say "textospeech fallback not heard either (rc=$frc)"
+    fi
+fi
 sleep 5   # stay up long enough that this session's own log is the last word, not a torn line

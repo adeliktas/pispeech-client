@@ -65,6 +65,18 @@ if ! tmux new-session -d -s "$WAITER_SESSION" -c "$D" "bash '$D/restart-waiter.s
     exit 1
 fi
 
+# Tell the owner before it is gone, OUTSIDE this pi's turn: the agent's own announcement is the
+# last thing this pi writes and the kill cuts that run, so the page never heard it - the owner
+# reported hearing nothing before a restart. The line goes straight to the window that speaks.
+# The kill must never depend on it: a restart that happens is worth more than the notice, so a
+# failed hand-over only leaves a line in the log.
+"$D/bin/textospeech" "Ich starte jetzt neu, gleich bin ich wieder da." >>"$D/restart.log" 2>&1
+rc=$?
+if [[ $rc == 0 ]]; then
+    sleep 8   # the page plays through the window this kill takes down - let it finish first
+else
+    echo "$(date '+%H:%M:%S') notice not handed over (rc=$rc) - restarting anyway" >>"$D/restart.log"
+fi
 echo "restarting $SESSION: pi ($PIPID) stops now, a fresh session comes up in a few seconds"
 sleep 0.3
 kill -TERM "$PIPID" 2>/dev/null
